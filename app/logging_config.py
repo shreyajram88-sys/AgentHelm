@@ -17,6 +17,9 @@ _SAFE_FIELDS = (
     "retry_count",
     "status",
     "error_category",
+    "provider_status",
+    "provider_code",
+    "error_type",
     "task_id",
 )
 

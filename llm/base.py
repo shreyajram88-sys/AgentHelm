@@ -24,6 +24,9 @@ class LLMExecutionMetadata(BaseModel):
     retry_count: int = Field(default=0, ge=0)
     status: str = "success"
     error_category: str | None = None
+    provider_status: int | None = None
+    provider_code: str | None = None
+    error_type: str | None = None
 
 
 class LLMResult(BaseModel):

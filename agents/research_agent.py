@@ -3,6 +3,7 @@
 from typing import Any
 
 from agents.base_agent import AgentExecutionError, AgentInput, AgentOutputSchema, BaseAgent
+from agents.prompting import evidence_view
 from llm.base import LLMProvider
 from research.base import ResearchProvider
 from research.crossref import ResearchRetrievalError
@@ -99,6 +100,12 @@ class ResearchAgent(BaseAgent):
             },
             sources=source_urls,
         )
+
+    def _context_view(self, context: dict[str, Any], abstract_chars: int) -> dict[str, Any]:
+        view = super()._context_view(context, abstract_chars)
+        if "retrieved_evidence" in view:
+            view["retrieved_evidence"] = evidence_view(view["retrieved_evidence"], abstract_chars)
+        return view
 
     def _build_messages(self, data: AgentInput, context: dict[str, Any]) -> list[tuple[str, str]]:
         messages = super()._build_messages(data, context)

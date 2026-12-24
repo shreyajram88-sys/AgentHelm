@@ -187,3 +187,52 @@ def test_structured_logs_allow_safe_metadata_but_not_prompt_fields():
     assert '"provider": "groq"' in formatted
     assert '"input_tokens": 10' in formatted
     assert "private prompt text" not in formatted
+
+
+class ProviderRejection(Exception):
+    def __init__(self, status_code, code):
+        super().__init__("private provider text")
+        self.status_code = status_code
+        self.body = {"error": {"code": code, "message": "private provider text"}}
+
+
+def rejected_metadata(error):
+    class Client:
+        def invoke(self, messages):
+            raise error
+
+    with pytest.raises(LLMExecutionError) as raised:
+        provider_for(Client()).generate([], agent_name="analysis")
+    return raised.value.metadata
+
+
+def test_provider_failure_records_status_code_and_type(caplog):
+    with caplog.at_level(logging.ERROR):
+        metadata = rejected_metadata(ProviderRejection(400, "tool_use_failed"))
+    assert metadata.provider_status == 400
+    assert metadata.provider_code == "tool_use_failed"
+    assert metadata.error_type == "ProviderRejection"
+    logged = StructuredFormatter().format(caplog.records[-1])
+    assert '"provider_status": 400' in logged
+    assert '"provider_code": "tool_use_failed"' in logged
+    assert "private provider text" not in logged + metadata.model_dump_json()
+
+
+@pytest.mark.parametrize("code", ["gsk_A1b2C3d4", "Free text about a prompt", 12, None])
+def test_provider_code_that_is_not_a_plain_identifier_is_dropped(code):
+    assert rejected_metadata(ProviderRejection(400, code)).provider_code is None
+
+
+def test_truncated_structured_response_is_identified():
+    class Client:
+        def with_structured_output(self, schema, **kwargs):
+            return self
+
+        def invoke(self, messages):
+            raw = SimpleNamespace(response_metadata={"finish_reason": "length"})
+            return {"raw": raw, "parsed": None, "parsing_error": ValueError("private")}
+
+    with pytest.raises(LLMExecutionError) as raised:
+        provider_for(Client()).generate([], agent_name="writing", response_schema=EchoSchema)
+    assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE
+    assert raised.value.metadata.provider_code == "finish_length"

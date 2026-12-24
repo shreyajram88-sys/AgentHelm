@@ -41,8 +41,11 @@ class CrossrefResearchProvider:
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            raise ResearchRetrievalError(
+                f"Crossref research retrieval failed (HTTP {exc.code}). Try again later."
+            ) from None
         except (
-            HTTPError,
             URLError,
             TimeoutError,
             OSError,

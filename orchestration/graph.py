@@ -166,7 +166,7 @@ def build_workflow(
                         "prior_outputs": [
                             item
                             for item in state.get("agent_outputs", [])
-                            if item.task_id != task.task_id
+                            if item.task_id in task.dependencies
                         ],
                         "revision_feedback": (
                             state.get("reviewer_feedback", [])[-1].feedback

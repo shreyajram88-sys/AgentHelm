@@ -6,91 +6,11 @@ from unittest.mock import patch
 
 import pytest
 
-import agents.supervisor
 from app.config import Settings
-from llm.base import LLMExecutionMetadata, LLMResult
 from orchestration.graph import build_workflow
 from research.crossref import CrossrefResearchProvider
+from tests.stubs import REAL_DOI, ScriptedLLM, StubResearch, planned
 from tools.registry import build_default_registry
-
-REAL_DOI = "10.1000/real"
-
-
-class StubResearch:
-    name = "stub"
-
-    def __init__(self, abstract="Evaluated systems made fewer errors."):
-        self.abstract = abstract
-
-    def search(self, query, *, limit=5):
-        return [
-            {
-                "doi": REAL_DOI,
-                "title": "A study",
-                "authors": ["A Researcher"],
-                "published": "2024",
-                "url": f"https://doi.org/{REAL_DOI}",
-                "abstract": self.abstract,
-            }
-        ]
-
-
-class ScriptedLLM:
-    """Replaces only the remote model; planning, agents, review and routing are real."""
-
-    provider_name = "stub"
-    model_name = "stub"
-
-    def __init__(self, plan, *, analysis="A comparison of the evidence.", final="Done."):
-        self.replies = {
-            "PlanDraft": {"subtasks": plan},
-            "ReviewDraft": {"decision": "APPROVED", "feedback": "ok"},
-            "FinalResponse": {"final_response": final},
-        }
-        self.analysis = analysis
-        self.calls = []
-        self.messages = []
-
-    def generate(self, messages, *, agent_name, response_schema=None, mock_response=None):
-        self.calls.append(agent_name)
-        self.messages.append(messages)
-        reply = self.replies.get(response_schema.__name__) or {
-            "content": self.analysis if agent_name == "analysis" else "# Report on the evidence"
-        }
-        return LLMResult(
-            content=response_schema.model_validate(reply),
-            metadata=LLMExecutionMetadata(provider="stub", model="stub", agent_name=agent_name),
-        )
-
-
-def planned(task_id, specialist, dependencies=(), **extra):
-    return {
-        "task_id": task_id,
-        "description": task_id,
-        "assigned_specialist": specialist,
-        "expected_output": "output",
-        "dependencies": list(dependencies),
-        **extra,
-    }
-
-
-@pytest.fixture
-def run_live(monkeypatch):
-    def run(llm, *, research=None, request="Investigate reliability", **overrides):
-        settings = Settings(
-            _env_file=None,
-            mock_mode=False,
-            llm_provider="openai",
-            openai_api_key="test-only",
-            **overrides,
-        )
-        monkeypatch.setattr(
-            agents.supervisor, "create_research_provider", lambda _: research or StubResearch()
-        )
-        runtime = build_workflow(settings, build_default_registry(settings), llm_provider=llm)
-        return runtime.run(request)
-
-    return run
 
 
 def test_abstract_mentioning_incomplete_does_not_fail_review(run_live):

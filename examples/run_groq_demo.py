@@ -1,9 +1,9 @@
 """Run the workflow safely in mock mode or explicitly opt into configured Groq."""
 
 import argparse
-import logging
 
 from app.config import Settings
+from app.logging_config import configure_logging
 from orchestration.graph import build_workflow
 from tools.registry import build_default_registry
 
@@ -21,7 +21,7 @@ def main() -> None:
     else:
         settings = Settings(mock_mode=True)
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    configure_logging("INFO")
     runtime = build_workflow(settings, build_default_registry(settings))
     result = runtime.run(
         "Research approaches to improving LLM application reliability, compare them, "

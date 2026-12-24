@@ -1,11 +1,11 @@
 """Structured reviewer that checks expected output and flags missing content."""
 
-import json
 import re
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from agents.prompting import clip, fit_payload, output_view, subtask_view
 from llm.base import LLMProvider
 from orchestration.state import AgentOutput, ReviewerDecision, ReviewFeedback, Subtask
 
@@ -91,13 +91,13 @@ class ReviewerAgent:
                 ),
                 (
                     "human",
-                    json.dumps(
-                        {
-                            "original_request": original_request,
-                            "subtask": subtask.model_dump(mode="json"),
-                            "agent_output": output.model_dump(mode="json"),
+                    fit_payload(
+                        lambda abstract_chars, text_chars: {
+                            "original_request": clip(original_request, text_chars),
+                            "subtask": subtask_view(subtask),
+                            "agent_output": output_view(output, abstract_chars, text_chars),
                         },
-                        ensure_ascii=False,
+                        self.settings.llm_max_prompt_tokens,
                     ),
                 ),
             ],

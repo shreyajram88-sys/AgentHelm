@@ -17,18 +17,14 @@ class WritingAgent(BaseAgent):
         ]
         if data.revision_feedback:
             sections.append(f"## Reviewer revision\nAddressed: {data.revision_feedback}")
-        report = "# Technical Summary\n\n" + "\n\n".join(sections)
         if self.settings.mock_mode:
-            report += (
-                "\n\n## Scope and limitations\n"
+            report = (
+                "# Technical Summary\n\n" + "\n\n".join(sections) + "\n\n## Scope and limitations\n"
                 "This offline demonstration uses deterministic mock findings. "
                 "It does not represent live web research or externally verified evidence."
             )
         else:
-            report += (
-                "\n\n## Scope and limitations\n"
-                "Use only the evidence and limitations in the supplied agent outputs."
-            )
+            report = "Use only the evidence and limitations in the supplied prior_outputs."
         return {
             "content": report,
             "structured_data": {

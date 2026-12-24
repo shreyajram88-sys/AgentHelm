@@ -5,6 +5,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from agents.analysis_agent import AnalysisAgent
+from agents.prompting import clip, fit_payload, output_view
 from agents.research_agent import ResearchAgent
 from agents.reviewer_agent import ReviewerAgent
 from agents.writing_agent import WritingAgent
@@ -27,6 +28,7 @@ class SupervisorAgent:
     def __init__(
         self, settings: Any, registry: ToolRegistry, llm: LLMProvider | None = None
     ) -> None:
+        self.settings = settings
         self.registry = registry
         self.llm = llm or create_llm_provider(settings)
         self.decomposer = TaskDecomposer(settings, self.llm)
@@ -64,8 +66,6 @@ class SupervisorAgent:
     def synthesize_with_metadata(
         self, outputs: list[AgentOutput], original_request: str
     ) -> tuple[str, LLMExecutionMetadata]:
-        import json
-
         fallback = self._deterministic_synthesis(outputs, original_request)
         response = self.llm.generate(
             [
@@ -78,14 +78,15 @@ class SupervisorAgent:
                 ),
                 (
                     "human",
-                    json.dumps(
-                        {
-                            "original_request": original_request,
+                    fit_payload(
+                        lambda abstract_chars, text_chars: {
+                            "original_request": clip(original_request, text_chars),
                             "approved_agent_outputs": [
-                                output.model_dump(mode="json") for output in outputs
+                                output_view(output, abstract_chars, text_chars)
+                                for output in outputs
                             ],
                         },
-                        ensure_ascii=False,
+                        self.settings.llm_max_prompt_tokens,
                     ),
                 ),
             ],

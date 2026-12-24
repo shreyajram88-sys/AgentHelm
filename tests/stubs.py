@@ -1,0 +1,72 @@
+"""Stand-ins for the remote model and research service; everything else runs for real."""
+
+from llm.base import LLMExecutionMetadata, LLMResult
+
+REAL_DOI = "10.1000/real"
+
+
+class StubResearch:
+    name = "stub"
+
+    def __init__(self, abstract="Evaluated systems made fewer errors.", count=1):
+        self.abstract = abstract
+        self.count = count
+
+    def search(self, query, *, limit=5):
+        return [
+            {
+                "doi": REAL_DOI,
+                "title": f"Study of {query}",
+                "authors": ["A Researcher"],
+                "published": "2024",
+                "url": f"https://doi.org/{REAL_DOI}",
+                "abstract": self.abstract,
+            }
+        ] * self.count
+
+
+class ScriptedLLM:
+    """Replaces only the remote model; planning, agents, review and routing are real."""
+
+    provider_name = "stub"
+    model_name = "stub"
+
+    def __init__(
+        self,
+        plan,
+        *,
+        analysis="A comparison of the evidence.",
+        final="Done.",
+        report="# Report on the evidence",
+    ):
+        self.replies = {
+            "PlanDraft": {"subtasks": plan},
+            "ReviewDraft": {"decision": "APPROVED", "feedback": "ok"},
+            "FinalResponse": {"final_response": final},
+        }
+        self.analysis = analysis
+        self.report = report
+        self.calls = []
+        self.messages = []
+
+    def generate(self, messages, *, agent_name, response_schema=None, mock_response=None):
+        self.calls.append(agent_name)
+        self.messages.append(messages)
+        reply = self.replies.get(response_schema.__name__) or {
+            "content": self.analysis if agent_name == "analysis" else self.report
+        }
+        return LLMResult(
+            content=response_schema.model_validate(reply),
+            metadata=LLMExecutionMetadata(provider="stub", model="stub", agent_name=agent_name),
+        )
+
+
+def planned(task_id, specialist, dependencies=(), **extra):
+    return {
+        "task_id": task_id,
+        "description": task_id,
+        "assigned_specialist": specialist,
+        "expected_output": "output",
+        "dependencies": list(dependencies),
+        **extra,
+    }

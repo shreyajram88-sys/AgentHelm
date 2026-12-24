@@ -2,6 +2,7 @@
 
 import logging
 import random
+import re
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from llm.base import LLMExecutionMetadata, LLMResult
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
+CHARS_PER_TOKEN = 4  # Rough estimate; avoids downloading a model-specific tokenizer.
 logger = logging.getLogger(__name__)
 
 
@@ -48,6 +50,21 @@ def classify_provider_error(error: Exception) -> tuple[LLMErrorCategory, bool]:
     return LLMErrorCategory.PROVIDER, False
 
 
+def safe_error_details(error: Exception) -> dict[str, Any]:
+    """Extract only fields that cannot carry prompts, keys, or provider prose."""
+    status = getattr(error, "status_code", None)
+    code = getattr(error, "provider_code", None) or getattr(error, "code", None)
+    body = getattr(error, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        code = body["error"].get("code") or code
+    is_identifier = isinstance(code, str) and re.fullmatch(r"[a-z_]{1,64}", code)
+    return {
+        "provider_status": status if isinstance(status, int) else None,
+        "provider_code": code if is_identifier else None,
+        "error_type": type(error).__name__,
+    }
+
+
 class LangChainCompatibleProvider:
     """Adds schema parsing, bounded transient retries, usage extraction, and safe logs."""
 
@@ -61,6 +78,7 @@ class LangChainCompatibleProvider:
         max_retries: int,
         retry_base_seconds: float,
         retry_max_seconds: float,
+        max_prompt_tokens: int | None = None,
     ) -> None:
         self.provider_name = provider_name
         self.model_name = model_name
@@ -69,6 +87,7 @@ class LangChainCompatibleProvider:
         self.max_retries = max_retries
         self.retry_base_seconds = retry_base_seconds
         self.retry_max_seconds = retry_max_seconds
+        self.max_prompt_tokens = max_prompt_tokens
 
     def generate(
         self,
@@ -84,6 +103,7 @@ class LangChainCompatibleProvider:
         retries = 0
         while True:
             try:
+                self._check_prompt_size(messages)
                 content, raw = self._invoke(messages, response_schema)
                 metadata = self._metadata(
                     raw, agent_name, started_at, perf_counter() - started, retries, "success", None
@@ -95,8 +115,10 @@ class LangChainCompatibleProvider:
                 return LLMResult(content=content, metadata=metadata)
             except LLMExecutionError as exc:
                 category, retryable = exc.category, exc.retryable
+                details = safe_error_details(exc)
             except Exception as exc:
                 category, retryable = classify_provider_error(exc)
+                details = safe_error_details(exc)
 
             if retryable and retries < self.max_retries:
                 delay_ceiling = min(
@@ -112,6 +134,7 @@ class LangChainCompatibleProvider:
                         "agent_name": agent_name,
                         "retry_count": retries + 1,
                         "error_category": category.value,
+                        **details,
                     },
                 )
                 retries += 1
@@ -127,9 +150,19 @@ class LangChainCompatibleProvider:
                 retry_count=retries,
                 status="error",
                 error_category=category.value,
+                **details,
             )
             logger.error("LLM request failed", extra=self._log_fields(metadata))
             raise LLMExecutionError(category, retryable=retryable, metadata=metadata) from None
+
+    def _check_prompt_size(self, messages: Sequence[Any]) -> None:
+        if self.max_prompt_tokens is None:
+            return
+        characters = sum(len(text) for _, text in messages)
+        if characters / CHARS_PER_TOKEN > self.max_prompt_tokens:
+            raise LLMExecutionError(
+                LLMErrorCategory.TOKEN_LIMIT, provider_code="local_prompt_limit"
+            )
 
     def _invoke(
         self, messages: Sequence[Any], response_schema: type[SchemaT] | None
@@ -146,7 +179,12 @@ class LangChainCompatibleProvider:
         )
         response = runnable.invoke(messages)
         if not isinstance(response, dict) or response.get("parsed") is None:
-            raise LLMExecutionError(LLMErrorCategory.MALFORMED_RESPONSE)
+            raw = response.get("raw") if isinstance(response, dict) else None
+            reason = (getattr(raw, "response_metadata", None) or {}).get("finish_reason")
+            raise LLMExecutionError(
+                LLMErrorCategory.MALFORMED_RESPONSE,
+                provider_code=f"finish_{reason}" if reason else None,
+            )
         return response["parsed"], response.get("raw")
 
     def _metadata(
@@ -194,4 +232,7 @@ class LangChainCompatibleProvider:
             "retry_count": metadata.retry_count,
             "status": metadata.status,
             "error_category": metadata.error_category,
+            "provider_status": metadata.provider_status,
+            "provider_code": metadata.provider_code,
+            "error_type": metadata.error_type,
         }

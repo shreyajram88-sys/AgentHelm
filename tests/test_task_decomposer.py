@@ -11,7 +11,12 @@ def test_decomposer_generates_structured_plan(settings):
     )
     assert len(plan.subtasks) == 5
     assert plan.subtasks[-1].assigned_specialist == Specialist.WRITING
-    assert plan.subtasks[-1].dependencies == ["analysis-1"]
+    assert plan.subtasks[-1].dependencies == [
+        "research-1",
+        "research-2",
+        "research-3",
+        "analysis-1",
+    ]
 
 
 def test_empty_and_invalid_plans_rejected(settings):

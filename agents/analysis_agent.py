@@ -3,6 +3,8 @@
 from typing import Any
 
 from agents.base_agent import AgentInput, BaseAgent
+from agents.prompting import evidence_view, output_view
+from orchestration.state import AgentOutput
 
 
 class AnalysisAgent(BaseAgent):
@@ -10,6 +12,28 @@ class AnalysisAgent(BaseAgent):
     description = "Compares evidence, alternatives, benefits, and tradeoffs."
     system_instructions = "Ground conclusions in supplied findings and state limitations."
     authorized_tools = ("calculator", "text_analysis")
+
+    def _context_view(self, context: dict[str, Any], abstract_chars: int) -> dict[str, Any]:
+        view = super()._context_view(context, abstract_chars)
+        structured = view["structured_data"]
+        if "provided_findings" in structured:
+            # Plain-text findings are left out because they already appear in prior_outputs.
+            findings = [
+                {"topic": item["topic"], "findings": evidence_view(records, abstract_chars)}
+                for item in structured["provided_findings"]
+                if (records := [r for r in item["findings"] if isinstance(r, dict)])
+            ]
+            view["structured_data"] = {**structured, "provided_findings": findings}
+        return view
+
+    def _prior_view(
+        self, outputs: list[AgentOutput], abstract_chars: int, text_chars: int
+    ) -> list[dict[str, Any]]:
+        # Research evidence is already in provided_findings.
+        return [
+            output_view(item, abstract_chars, text_chars, include_evidence=False)
+            for item in outputs
+        ]
 
     def _execute(self, data: AgentInput) -> dict[str, Any]:
         research = [item for item in data.prior_outputs if item.agent_name == "research"]

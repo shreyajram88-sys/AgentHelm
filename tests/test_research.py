@@ -1,6 +1,7 @@
 import json
 from io import BytesIO
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import pytest
 
@@ -51,3 +52,11 @@ def test_crossref_rejects_empty_query_without_network():
     provider = CrossrefResearchProvider()
     with pytest.raises(ValueError, match="cannot be empty"):
         provider.search("  ")
+
+
+def test_crossref_http_failure_reports_only_the_status():
+    error = HTTPError("https://private.example", 429, "private reason", None, None)
+    with patch("research.crossref.urlopen", side_effect=error):
+        with pytest.raises(ResearchRetrievalError, match=r"failed \(HTTP 429\)") as raised:
+            CrossrefResearchProvider().search("test research")
+    assert "private" not in str(raised.value)

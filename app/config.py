@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     )
     llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
     llm_max_tokens: int = Field(default=2048, ge=1, le=100_000)
+    llm_max_prompt_tokens: int = Field(default=6000, ge=1000, le=100_000)
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_retry_base_seconds: float = Field(default=0.5, ge=0, le=10)

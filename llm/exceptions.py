@@ -41,10 +41,12 @@ class LLMExecutionError(RuntimeError):
         *,
         retryable: bool = False,
         metadata: "LLMExecutionMetadata | None" = None,
+        provider_code: str | None = None,
     ) -> None:
         self.category = category
         self.retryable = retryable
         self.metadata = metadata
+        self.provider_code = provider_code
         super().__init__(SAFE_MESSAGES[category])
 
     @property
