@@ -12,6 +12,7 @@ class GroqProvider(LangChainCompatibleProvider):
         try:
             from langchain_openai import ChatOpenAI
 
+            supports_effort = "gpt-oss" in settings.groq_model
             client = ChatOpenAI(
                 model=settings.groq_model.strip(),
                 api_key=settings.groq_api_key.get_secret_value(),
@@ -20,6 +21,7 @@ class GroqProvider(LangChainCompatibleProvider):
                 max_tokens=settings.llm_max_tokens,
                 timeout=settings.llm_timeout_seconds,
                 max_retries=0,
+                reasoning_effort=settings.llm_reasoning_effort if supports_effort else None,
             )
         except Exception:
             raise LLMExecutionError(LLMErrorCategory.CONFIGURATION) from None

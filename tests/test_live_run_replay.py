@@ -10,7 +10,7 @@ import pytest
 
 from agents.prompting import evidence_view
 from research.evidence import focused_query
-from tests.stubs import ScriptedLLM, planned
+from tests.stubs import PROMPT_LIMIT, ScriptedLLM, planned
 
 RUN = json.loads(
     (Path(__file__).parent / "fixtures" / "rejected_live_run.json").read_text(encoding="utf-8")
@@ -90,7 +90,7 @@ def test_replayed_searches_are_short_and_on_one_topic(replay):
 
 
 def test_replayed_prompts_stay_within_the_limit(replay):
-    assert max(sum(len(text) for _, text in m) / 4 for m in replay[1].messages) <= 6000
+    assert max(sum(len(text) for _, text in m) / 4 for m in replay[1].messages) <= PROMPT_LIMIT
 
 
 def test_long_author_lists_are_shortened():

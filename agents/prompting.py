@@ -6,6 +6,7 @@ from typing import Any
 
 from llm.providers.langchain_compatible import CHARS_PER_TOKEN
 from orchestration.state import AgentOutput, Subtask
+from research.evidence import selected_evidence
 
 _RESERVED_TOKENS = 400  # Room for the system message.
 # (abstract, other text) character limits, tried in order until the prompt fits.
@@ -59,13 +60,14 @@ def output_view(
 ) -> dict[str, Any]:
     """Describe an agent output without repeating retrieved evidence inside its text."""
     view: dict[str, Any] = {"task_id": output.task_id, "agent_name": output.agent_name}
-    records = output.structured_data.get("retrieved_evidence")
-    if isinstance(records, list):
+    if isinstance(output.structured_data.get("retrieved_evidence"), list):
         explanation = output.structured_data.get("llm_generated_explanation", "")
         view["content"] = clip(explanation, text_chars)
         view["search_queries"] = output.structured_data.get("search_queries", [])
         if include_evidence:
-            view["retrieved_evidence"] = evidence_view(records, abstract_chars)
+            view["retrieved_evidence"] = evidence_view(
+                selected_evidence(output.structured_data), abstract_chars
+            )
     else:
         view["content"] = clip(output.content, text_chars)
         view["sources"] = output.sources

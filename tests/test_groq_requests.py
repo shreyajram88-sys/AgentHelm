@@ -47,6 +47,7 @@ class FakeGroq:
         self.requests = []
         self.rate_limits = 0
         self.finish_reason = "stop"
+        self.invalid_replies = 0
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -59,6 +60,9 @@ class FakeGroq:
                 if fake.rate_limits:
                     fake.rate_limits -= 1
                     self.reply(429, {"error": {"code": "rate_limit_exceeded"}}, "7")
+                elif fake.invalid_replies:
+                    fake.invalid_replies -= 1
+                    self.reply(400, {"error": {"code": "json_validate_failed"}})
                 else:
                     self.reply(200, fake.completion(fake.requests[-1]))
 
@@ -101,13 +105,14 @@ def groq():
     fake.server.server_close()
 
 
-def settings_for(groq):
+def settings_for(groq, **overrides):
+    values = {"groq_model": "test-model", **overrides}
     return Settings(
         _env_file=None,
         mock_mode=False,
         groq_api_key="test-only",
-        groq_model="test-model",
         groq_base_url=f"http://127.0.0.1:{groq.server.server_port}/v1",
+        **values,
     )
 
 
@@ -161,3 +166,52 @@ def test_reply_cut_off_by_the_token_limit_is_identified(groq):
         generate_final(settings_for(groq))
     assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE
     assert raised.value.metadata.provider_code == "finish_length"
+
+
+def test_invalid_reply_is_retried_once_asking_for_a_shorter_one(groq):
+    groq.invalid_replies = 1
+    result = generate_final(settings_for(groq))
+    first, second = [request["messages"] for request in groq.requests]
+    assert result.content.final_response == "Done."
+    assert result.metadata.retry_count == 1
+    assert second[: len(first)] == first
+    assert "shorter" in second[-1]["content"]
+
+
+def test_invalid_replies_are_not_retried_more_than_once(groq):
+    groq.invalid_replies = 5
+    with pytest.raises(LLMExecutionError) as raised:
+        generate_final(settings_for(groq))
+    assert len(groq.requests) == 2
+    assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE
+    assert raised.value.metadata.provider_code == "json_validate_failed"
+
+
+def test_invalid_reply_is_not_retried_when_retries_are_off(groq):
+    groq.invalid_replies = 1
+    with pytest.raises(LLMExecutionError):
+        generate_final(settings_for(groq, llm_max_retries=0))
+    assert len(groq.requests) == 1
+
+
+def test_cut_off_reply_is_also_retried_once(groq):
+    groq.finish_reason = "length"
+    with pytest.raises(LLMExecutionError):
+        generate_final(settings_for(groq))
+    assert len(groq.requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"), [("openai/gpt-oss-120b", "low"), ("another-model", None)]
+)
+def test_reasoning_effort_is_sent_only_to_models_that_support_it(groq, model, expected):
+    generate_final(settings_for(groq, groq_model=model))
+    assert groq.requests[0].get("reasoning_effort") == expected
+
+
+def test_largest_prompt_and_reply_fit_the_free_tokens_per_minute_limit(groq):
+    settings = settings_for(groq)
+    generate_final(settings)
+    reply_limit = groq.requests[0]["max_completion_tokens"]
+    assert reply_limit >= 4096
+    assert reply_limit + settings.llm_max_prompt_tokens <= 8000

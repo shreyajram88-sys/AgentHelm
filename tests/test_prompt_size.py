@@ -3,7 +3,7 @@
 import pytest
 
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
-from tests.stubs import ScriptedLLM, StubResearch, planned
+from tests.stubs import PROMPT_LIMIT, ScriptedLLM, StubResearch, planned
 from tests.test_llm import FakeMessage, provider_for
 
 STANDARD_PLAN = [
@@ -35,7 +35,7 @@ def test_every_prompt_fits_the_limit_with_the_longest_allowed_inputs(run_live):
     )
     result = run_live(llm, research=StubResearch("evidence " * 555, count=5))
     assert result["status"] == "completed"
-    assert max(estimated_tokens(messages) for messages in llm.messages) <= 6000
+    assert max(estimated_tokens(messages) for messages in llm.messages) <= PROMPT_LIMIT
 
 
 def test_agent_receives_only_its_declared_dependencies(run_live):

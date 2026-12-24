@@ -17,6 +17,12 @@ from llm.exceptions import LLMErrorCategory, LLMExecutionError
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 CHARS_PER_TOKEN = 4  # Rough estimate; avoids downloading a model-specific tokenizer.
+# The model ran out of room or broke the reply format; the same request may well work if shorter.
+UNUSABLE_REPLY_CODES = {"json_validate_failed", "finish_length"}
+SHORTER_REPLY_NOTE = (
+    "Your previous reply was cut off or did not match the required format. Reply again, much "
+    "shorter: at most 400 words in total, keeping only the most important points."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -32,6 +38,8 @@ def classify_provider_error(error: Exception) -> tuple[LLMErrorCategory, bool]:
             code = str(error_body.get("code") or code).lower()
     if code in {"context_length_exceeded", "token_limit_exceeded", "max_tokens_exceeded"}:
         return LLMErrorCategory.TOKEN_LIMIT, False
+    if code == "json_validate_failed":
+        return LLMErrorCategory.MALFORMED_RESPONSE, False
     if "authentication" in name or status in {401, 403}:
         return LLMErrorCategory.AUTHENTICATION, False
     if "notfound" in name or status == 404 or code in {"model_not_found", "model_decommissioned"}:
@@ -122,17 +130,19 @@ class LangChainCompatibleProvider:
         retries = 0
         rate_limit_waits = 0
         waited = 0.0
+        shorter_retries = 0
+        attempt_messages = messages
         while True:
             requested_wait = None
             try:
                 self._check_prompt_size(messages)
-                content, raw = self._invoke(messages, response_schema)
+                content, raw = self._invoke(attempt_messages, response_schema)
                 metadata = self._metadata(
                     raw,
                     agent_name,
                     started_at,
                     perf_counter() - started,
-                    retries + rate_limit_waits,
+                    retries + rate_limit_waits + shorter_retries,
                     "success",
                     None,
                 )
@@ -172,6 +182,25 @@ class LangChainCompatibleProvider:
                     time.sleep(requested_wait)
                     continue
 
+            if (
+                details["provider_code"] in UNUSABLE_REPLY_CODES
+                and not shorter_retries
+                and self.max_retries > 0
+            ):
+                logger.warning(
+                    "LLM reply was unusable; asking once for a shorter one",
+                    extra={
+                        "provider": self.provider_name,
+                        "model": self.model_name,
+                        "agent_name": agent_name,
+                        "error_category": category.value,
+                        **details,
+                    },
+                )
+                shorter_retries = 1
+                attempt_messages = [*messages, ("system", SHORTER_REPLY_NOTE)]
+                continue
+
             if retryable and retries < self.max_retries:
                 delay_ceiling = min(
                     self.retry_max_seconds,
@@ -199,7 +228,7 @@ class LangChainCompatibleProvider:
                 agent_name=agent_name,
                 started_at=started_at,
                 duration_seconds=perf_counter() - started,
-                retry_count=retries + rate_limit_waits,
+                retry_count=retries + rate_limit_waits + shorter_retries,
                 rate_limit_wait_seconds=waited,
                 status="error",
                 error_category=category.value,
@@ -229,7 +258,7 @@ class LangChainCompatibleProvider:
             response_schema,
             method=self.structured_output_method,
             include_raw=True,
-            # Constrained decoding: the provider cannot return a reply that breaks the schema.
+            # Constrained decoding; replies can still fail, for example when cut off.
             strict=True if self.structured_output_method == "json_schema" else None,
         )
         response = runnable.invoke(messages)

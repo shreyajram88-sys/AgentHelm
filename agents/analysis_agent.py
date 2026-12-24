@@ -5,6 +5,7 @@ from typing import Any
 from agents.base_agent import AgentInput, BaseAgent
 from agents.prompting import evidence_view, output_view
 from orchestration.state import AgentOutput
+from research.evidence import selected_evidence
 
 
 class AnalysisAgent(BaseAgent):
@@ -41,8 +42,7 @@ class AnalysisAgent(BaseAgent):
         for output in research:
             structured = output.structured_data
             findings = structured.get("findings", [])
-            retrieved_records = structured.get("retrieved_evidence", [])
-            if not findings and isinstance(retrieved_records, list):
+            if not findings:
                 findings = [
                     {
                         "title": record.get("title"),
@@ -52,8 +52,7 @@ class AnalysisAgent(BaseAgent):
                         "doi": record.get("doi"),
                         "url": record.get("url"),
                     }
-                    for record in retrieved_records
-                    if isinstance(record, dict)
+                    for record in selected_evidence(structured)
                 ]
             items.append(
                 {

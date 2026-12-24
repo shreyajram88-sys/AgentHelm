@@ -1,8 +1,10 @@
 """Stand-ins for the remote model and research service; everything else runs for real."""
 
+from app.config import Settings
 from llm.base import LLMExecutionMetadata, LLMResult
 
 REAL_DOI = "10.1000/real"
+PROMPT_LIMIT = Settings(_env_file=None, mock_mode=True).llm_max_prompt_tokens
 
 
 class StubResearch:
@@ -46,6 +48,7 @@ class ScriptedLLM:
         }
         self.analysis = analysis
         self.report = report
+        self.research = {"content": report}
         self.reviews = []  # Scripted decisions; the last one repeats.
         self.calls = []
         self.messages = []
@@ -55,9 +58,11 @@ class ScriptedLLM:
         self.messages.append(messages)
         if response_schema.__name__ == "ReviewDraft" and self.reviews:
             self.replies["ReviewDraft"] = self.reviews.pop(0)
-        reply = self.replies.get(response_schema.__name__) or {
-            "content": self.analysis if agent_name == "analysis" else self.report
-        }
+        reply = self.replies.get(response_schema.__name__)
+        if reply is None and agent_name == "research":
+            reply = self.research
+        if reply is None:
+            reply = {"content": self.analysis if agent_name == "analysis" else self.report}
         return LLMResult(
             content=response_schema.model_validate(reply),
             metadata=LLMExecutionMetadata(provider="stub", model="stub", agent_name=agent_name),

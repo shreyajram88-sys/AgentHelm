@@ -77,8 +77,11 @@ class Settings(BaseSettings):
         validation_alias=_env_names("GEMINI_MODEL"),
     )
     llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
-    llm_max_tokens: int = Field(default=2048, ge=1, le=100_000)
-    llm_max_prompt_tokens: int = Field(default=6000, ge=1000, le=100_000)
+    llm_max_tokens: int = Field(default=4096, ge=1, le=100_000)
+    # With the reply limit, stays under a low provider limit of 8,000 tokens per minute.
+    llm_max_prompt_tokens: int = Field(default=3500, ge=1000, le=100_000)
+    # Sent only to models known to support it; reasoning counts towards the reply limit.
+    llm_reasoning_effort: Literal["low", "medium", "high"] = "low"
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_retry_base_seconds: float = Field(default=0.5, ge=0, le=10)

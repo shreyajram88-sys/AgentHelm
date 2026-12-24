@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from research.crossref import ResearchRetrievalError
-from tests.stubs import ScriptedLLM, planned
+from tests.stubs import PROMPT_LIMIT, ScriptedLLM, planned
 
 APPROVED = {"decision": "APPROVED", "feedback": "ok"}
 
@@ -157,7 +157,7 @@ def test_prompts_stay_within_the_limit_after_repeated_merges(run_live):
     llm.reviews = [rejected("q2"), rejected("q3"), APPROVED] * 3
     result = run_live(llm, research=Library(shelves))
     assert result["status"] == "completed"
-    assert max(sum(len(text) for _, text in m) / 4 for m in llm.messages) <= 6000
+    assert max(sum(len(text) for _, text in m) / 4 for m in llm.messages) <= PROMPT_LIMIT
 
 
 def test_planner_knows_the_date_the_search_limits_and_not_to_add_constraints(run_live):
