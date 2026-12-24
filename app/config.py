@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     # Longest total time one call may wait for provider rate limits; 0 disables waiting.
     llm_rate_limit_max_wait_seconds: float = Field(default=90.0, ge=0, le=600)
     structured_output_method: Literal["function_calling", "json_schema", "json_mode"] = (
-        "function_calling"
+        "json_schema"
     )
     log_level: str = "INFO"
     api_host: str = "127.0.0.1"

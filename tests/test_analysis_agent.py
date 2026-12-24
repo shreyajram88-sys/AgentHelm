@@ -3,7 +3,7 @@
 import json
 
 from agents.analysis_agent import AnalysisAgent
-from agents.base_agent import AgentOutputSchema
+from agents.base_agent import AgentOutputSchema, AgentReply
 from app.config import Settings
 from llm.base import LLMExecutionMetadata, LLMResult
 from orchestration.state import AgentOutput, Specialist, Subtask
@@ -70,9 +70,11 @@ def test_analysis_agent_serializes_evidence_and_filters_unknown_sources():
 
     assert result.agent_name == "analysis"
     assert result.llm_metadata.provider == "offline-test"
+    assert "evidence_used" not in result.structured_data
+    assert result.structured_data["evidence_available"] is True
     assert result.sources == [source]
     assert provider.request[1] == "analysis"
-    assert provider.request[2] is AgentOutputSchema
+    assert provider.request[2] is AgentReply
     payload = json.loads(provider.request[0][1][1])
     context = payload["tool_and_agent_context"]
     structured = context["structured_data"]

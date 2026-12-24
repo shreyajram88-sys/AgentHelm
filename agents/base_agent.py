@@ -19,10 +19,17 @@ class AgentInput(BaseModel):
     revision: int = 0
 
 
-class AgentOutputSchema(BaseModel):
+class AgentReply(BaseModel):
+    """What the model may write. Closed, so providers can enforce it strictly."""
+
     content: str
-    structured_data: dict[str, Any] = Field(default_factory=dict)
     sources: list[str] = Field(default_factory=list)
+
+
+class AgentOutputSchema(AgentReply):
+    """A reply plus structured data, which only our own code may set."""
+
+    structured_data: dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentExecutionError(RuntimeError):
@@ -58,10 +65,15 @@ class BaseAgent(ABC):
             response = self.llm.generate(
                 self._build_messages(data, context),
                 agent_name=self.name,
-                response_schema=AgentOutputSchema,
+                response_schema=AgentReply,
                 mock_response=context,
             )
-            result = AgentOutputSchema.model_validate(response.content)
+            reply = AgentReply.model_validate(response.content)
+            result = AgentOutputSchema(
+                content=reply.content,
+                sources=reply.sources,
+                structured_data=context.get("structured_data", {}),
+            )
             result = self._finalize_output(data, context, result)
             return AgentOutput(
                 task_id=data.subtask.task_id,

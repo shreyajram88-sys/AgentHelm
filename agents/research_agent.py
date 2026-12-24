@@ -33,6 +33,7 @@ class ResearchAgent(BaseAgent):
             else data.subtask.description
         )
         if not self.settings.mock_mode:
+            topic = data.subtask.search_query.strip() or data.subtask.description
             if self.research_provider is None:
                 raise AgentExecutionError(
                     "Live research retrieval is not configured; no evidence was retrieved.",

@@ -44,6 +44,8 @@ def classify_provider_error(error: Exception) -> tuple[LLMErrorCategory, bool]:
         return LLMErrorCategory.CONNECTION, True
     if isinstance(status, int) and status >= 500:
         return LLMErrorCategory.PROVIDER, True
+    if "lengthfinishreason" in name:
+        return LLMErrorCategory.MALFORMED_RESPONSE, False
     if "outputparser" in name or isinstance(error, (ValueError, TypeError)):
         return LLMErrorCategory.MALFORMED_RESPONSE, False
     if status == 422:
@@ -58,6 +60,8 @@ def safe_error_details(error: Exception) -> dict[str, Any]:
     body = getattr(error, "body", None)
     if isinstance(body, dict) and isinstance(body.get("error"), dict):
         code = body["error"].get("code") or code
+    if "lengthfinishreason" in type(error).__name__.lower():
+        code = "finish_length"
     is_identifier = isinstance(code, str) and re.fullmatch(r"[a-z_]{1,64}", code)
     return {
         "provider_status": status if isinstance(status, int) else None,
@@ -225,6 +229,8 @@ class LangChainCompatibleProvider:
             response_schema,
             method=self.structured_output_method,
             include_raw=True,
+            # Constrained decoding: the provider cannot return a reply that breaks the schema.
+            strict=True if self.structured_output_method == "json_schema" else None,
         )
         response = runnable.invoke(messages)
         if not isinstance(response, dict) or response.get("parsed") is None:

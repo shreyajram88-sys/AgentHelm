@@ -29,14 +29,19 @@ class ReviewerDecision(StrEnum):
 
 
 class PlannedTask(BaseModel):
-    """Task fields the planning model may set; execution state is excluded on purpose."""
+    """Task fields the planning model may set; execution state is excluded on purpose.
+
+    Strict provider schemas allow neither length limits nor literal defaults, so length
+    limits live on ``Subtask`` and defaults use factories.
+    """
 
     task_id: str = Field(default_factory=lambda: str(uuid4()))
-    description: str = Field(min_length=1)
+    description: str
     assigned_specialist: Specialist
     required_inputs: list[str] = Field(default_factory=list)
-    expected_output: str = Field(min_length=1)
-    assignment_reason: str = ""
+    search_query: str = Field(default_factory=str)
+    expected_output: str
+    assignment_reason: str = Field(default_factory=str)
     dependencies: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -51,6 +56,8 @@ class PlannedTask(BaseModel):
 class Subtask(PlannedTask):
     """A planned task plus the execution state owned by the workflow."""
 
+    description: str = Field(min_length=1)
+    expected_output: str = Field(min_length=1)
     status: TaskStatus = TaskStatus.PENDING
     retry_count: int = Field(default=0, ge=0)
 
