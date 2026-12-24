@@ -11,16 +11,20 @@ from agents.supervisor import SupervisorAgent
 from llm.base import LLMProvider
 from llm.exceptions import LLMExecutionError
 from llm.factory import create_llm_provider
-from orchestration.grounding import unsupported_dois
+from orchestration.grounding import citation_problem, with_references
 from orchestration.retry import retries_exhausted
 from orchestration.routing import next_ready_task
 from orchestration.state import (
+    AgentOutput,
     ExecutionPlan,
     ReviewerDecision,
+    Specialist,
+    Subtask,
     TaskStatus,
     WorkflowState,
     new_workflow_state,
 )
+from research.evidence import merge_records, selected_evidence
 from tools.base import ToolResult
 from tools.registry import ToolRegistry
 
@@ -45,6 +49,29 @@ class WorkflowRuntime:
 
     def get_task(self, task_id: str) -> WorkflowState | None:
         return self.tasks.get(task_id)
+
+
+
+def _papers_from(outputs: list[AgentOutput], task_ids: set[str]) -> list[dict[str, Any]]:
+    """Merge the papers that the given research tasks relied on."""
+    papers: list[dict[str, Any]] = []
+    for output in outputs:
+        if output.task_id in task_ids:
+            papers = merge_records(papers, selected_evidence(output.structured_data))
+    return papers
+
+
+def _upstream_ids(task: Subtask, subtasks: list[Subtask]) -> set[str]:
+    """Return every task this one builds on, directly or through other tasks."""
+    dependencies = {item.task_id: item.dependencies for item in subtasks}
+    found: set[str] = set()
+    pending = list(task.dependencies)
+    while pending:
+        task_id = pending.pop()
+        if task_id not in found:
+            found.add(task_id)
+            pending.extend(dependencies.get(task_id, []))
+    return found
 
 
 def build_workflow(
@@ -170,6 +197,10 @@ def build_workflow(
                             for item in state.get("agent_outputs", [])
                             if item.task_id in task.dependencies
                         ],
+                        "background_evidence": _papers_from(
+                            state.get("agent_outputs", []),
+                            _upstream_ids(task, state["subtasks"]) - set(task.dependencies),
+                        ),
                         "revision_feedback": last_review.feedback if last_review else "",
                         "suggested_search_query": (
                             last_review.suggested_search_query if last_review else ""
@@ -236,7 +267,13 @@ def build_workflow(
                 item for item in state["subtasks"] if item.task_id == state["current_subtask_id"]
             )
             output = next(item for item in state["agent_outputs"] if item.task_id == task.task_id)
-            feedback = supervisor.reviewer.review(task, output, state["user_request"])
+            # Research output already carries its own papers.
+            evidence = (
+                []
+                if task.assigned_specialist == Specialist.RESEARCH
+                else _papers_from(state["agent_outputs"], _upstream_ids(task, state["subtasks"]))
+            )
+            feedback = supervisor.reviewer.review(task, output, state["user_request"], evidence)
             reviews = [*state.get("reviewer_feedback", []), feedback]
             metadata = {**state.get("metadata", {}), "review_decision": feedback.decision.value}
             if feedback.decision == ReviewerDecision.APPROVED:
@@ -323,30 +360,45 @@ def build_workflow(
         }
 
     def synthesis_node(state: WorkflowState) -> dict[str, Any]:
+        executions = list(state.get("llm_executions", []))
         try:
-            final, llm_metadata = supervisor.synthesize_with_metadata(
-                state.get("agent_outputs", []), state["user_request"]
-            )
-            sources = [s for item in state.get("agent_outputs", []) for s in item.sources]
-            if unsupported_dois(final, sources, state["user_request"]):
-                logger.error(
-                    "Final answer cited an unretrieved DOI",
-                    extra={
-                        "task_id": state.get("task_id"),
-                        "error_category": "ungrounded_citation",
-                    },
+            outputs = state.get("agent_outputs", [])
+            subtasks = state.get("subtasks", [])
+            papers = _papers_from(outputs, {item.task_id for item in outputs})
+            sources = [source for item in outputs for source in item.sources]
+            superseded = frozenset(name for task in subtasks for name in task.dependencies)
+            correction = ""
+            for _ in range(1 + min(1, settings.max_retries)):
+                final, llm_metadata = supervisor.synthesize_with_metadata(
+                    outputs,
+                    state["user_request"],
+                    evidence=papers,
+                    superseded=superseded,
+                    correction=correction,
                 )
-                return {
-                    "status": "failed",
-                    "error": "The final answer cited a DOI that was not retrieved.",
-                    "error_category": "ungrounded_citation",
-                    "llm_executions": [*state.get("llm_executions", []), llm_metadata],
-                }
+                executions.append(llm_metadata)
+                problem = citation_problem(final, sources, state["user_request"], papers)
+                if problem is None:
+                    return {
+                        "final_response": with_references(final, papers),
+                        "status": "completed",
+                        "error": None,
+                        "llm_executions": executions,
+                    }
+                category, message = problem
+                logger.error(
+                    "Final answer failed the citation check",
+                    extra={"task_id": state.get("task_id"), "error_category": category},
+                )
+                correction = (
+                    f"Your previous answer was rejected. {message} Answer again, citing only "
+                    "DOIs that appear in retrieved_evidence."
+                )
             return {
-                "final_response": final,
-                "status": "completed",
-                "error": None,
-                "llm_executions": [*state.get("llm_executions", []), llm_metadata],
+                "status": "failed",
+                "error": message,
+                "error_category": category,
+                "llm_executions": executions,
             }
         except Exception as exc:
             llm_metadata = getattr(exc, "metadata", None)
@@ -360,7 +412,7 @@ def build_workflow(
                 "error": getattr(exc, "safe_message", "Response synthesis failed."),
                 "error_category": error_category,
                 "llm_executions": [
-                    *state.get("llm_executions", []),
+                    *executions,
                     *([llm_metadata] if llm_metadata else []),
                 ],
             }

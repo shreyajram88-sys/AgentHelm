@@ -11,7 +11,10 @@ from research.evidence import selected_evidence
 class AnalysisAgent(BaseAgent):
     name = "analysis"
     description = "Compares evidence, alternatives, benefits, and tradeoffs."
-    system_instructions = "Ground conclusions in supplied findings and state limitations."
+    system_instructions = (
+        "Ground conclusions in supplied findings and state limitations. "
+        "Give the DOI of each paper you discuss."
+    )
     authorized_tools = ("calculator", "text_analysis")
 
     def _context_view(self, context: dict[str, Any], abstract_chars: int) -> dict[str, Any]:

@@ -1,5 +1,7 @@
 """Stand-ins for the remote model and research service; everything else runs for real."""
 
+import re
+
 from app.config import Settings
 from llm.base import LLMExecutionMetadata, LLMResult
 
@@ -38,18 +40,18 @@ class ScriptedLLM:
         plan,
         *,
         analysis="A comparison of the evidence.",
-        final="Done.",
+        final=None,
         report="# Report on the evidence",
     ):
         self.replies = {
             "PlanDraft": {"subtasks": plan},
             "ReviewDraft": {"decision": "APPROVED", "feedback": "ok"},
-            "FinalResponse": {"final_response": final},
         }
         self.analysis = analysis
         self.report = report
         self.research = {"content": report}
         self.reviews = []  # Scripted decisions; the last one repeats.
+        self.finals = [] if final is None else [final]  # The last one repeats.
         self.calls = []
         self.messages = []
 
@@ -59,6 +61,8 @@ class ScriptedLLM:
         if response_schema.__name__ == "ReviewDraft" and self.reviews:
             self.replies["ReviewDraft"] = self.reviews.pop(0)
         reply = self.replies.get(response_schema.__name__)
+        if response_schema.__name__ == "FinalResponse":
+            reply = {"final_response": self.final_for(messages[1][1])}
         if reply is None and agent_name == "research":
             reply = self.research
         if reply is None:
@@ -67,6 +71,12 @@ class ScriptedLLM:
             content=response_schema.model_validate(reply),
             metadata=LLMExecutionMetadata(provider="stub", model="stub", agent_name=agent_name),
         )
+
+    def final_for(self, payload):
+        if self.finals:
+            return self.finals.pop(0) if len(self.finals) > 1 else self.finals[0]
+        dois = re.findall(r'"doi": "([^"]+)"', payload)
+        return f"Done ({dois[0]})." if dois else "Done."
 
 
 def planned(task_id, specialist, dependencies=(), **extra):

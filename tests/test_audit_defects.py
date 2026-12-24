@@ -58,7 +58,7 @@ def test_fabricated_doi_blocks_final_answer(run_live):
 def test_retrieved_doi_is_accepted_in_final_answer(run_live, final):
     result = run_live(ScriptedLLM([planned("r1", "research")], final=final))
     assert result["status"] == "completed"
-    assert result["final_response"] == final
+    assert result["final_response"].startswith(final)
 
 
 def test_doi_extending_a_retrieved_doi_is_still_blocked(run_live):

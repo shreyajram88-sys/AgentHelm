@@ -87,7 +87,7 @@ def test_workflow_routes_revision_and_feedback(settings, registry, monkeypatch):
     original_review = ReviewerAgent.review
     review_count = 0
 
-    def revise_once(self, subtask, output, original_request=""):
+    def revise_once(self, subtask, output, original_request="", evidence=None):
         nonlocal review_count
         review_count += 1
         if review_count == 1:
@@ -95,7 +95,7 @@ def test_workflow_routes_revision_and_feedback(settings, registry, monkeypatch):
                 decision=ReviewerDecision.REVISION_REQUIRED,
                 feedback="Add a clear limitations section.",
             )
-        return original_review(self, subtask, output, original_request)
+        return original_review(self, subtask, output, original_request, evidence)
 
     monkeypatch.setattr(ReviewerAgent, "review", revise_once)
     result = build_workflow(settings, registry).run("Prepare a short technical note")
@@ -108,7 +108,7 @@ def test_workflow_routes_revision_and_feedback(settings, registry, monkeypatch):
 def test_workflow_stops_after_retry_limit(settings, registry, monkeypatch):
     settings.max_retries = 1
 
-    def always_revise(self, subtask, output, original_request=""):
+    def always_revise(self, subtask, output, original_request="", evidence=None):
         return ReviewFeedback(
             decision=ReviewerDecision.REVISION_REQUIRED,
             feedback="Keep revising.",

@@ -50,8 +50,10 @@ def prefer_abstracts(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [record for _, record in ranked]
 
 
-def select_records(records: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
-    """Return the records that ``text`` names by DOI or by full title."""
+def select_records(
+    records: list[dict[str, Any]], text: str, *, match_titles: bool = True
+) -> list[dict[str, Any]]:
+    """Return the records that ``text`` names by DOI or, if allowed, by full title."""
     plain = re.sub("[\u2010-\u2015]", "-", text)  # Models often write typographic hyphens.
     text_key = _text_key(text)
 
@@ -60,7 +62,7 @@ def select_records(records: list[dict[str, Any]], text: str) -> list[dict[str, A
         if doi and re.search(doi + r"(?![-\w/]|[.;:(]\w)", plain, re.IGNORECASE):
             return True
         title = _title_key(record)
-        return len(title) >= _MIN_TITLE_KEY and title in text_key
+        return match_titles and len(title) >= _MIN_TITLE_KEY and title in text_key
 
     return [record for record in records if is_named(record)]
 

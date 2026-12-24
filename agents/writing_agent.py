@@ -8,7 +8,10 @@ from agents.base_agent import AgentInput, BaseAgent
 class WritingAgent(BaseAgent):
     name = "writing"
     description = "Produces a structured report while retaining provenance and caveats."
-    system_instructions = "Preserve key findings, source references, and limitations."
+    system_instructions = (
+        "Preserve key findings, source references, and limitations. "
+        "Cite each paper by its DOI in parentheses."
+    )
     authorized_tools = ("document_reader", "text_analysis")
 
     def _execute(self, data: AgentInput) -> dict[str, Any]:

@@ -10,7 +10,16 @@ from research.evidence import selected_evidence
 
 _RESERVED_TOKENS = 400  # Room for the system message.
 # (abstract, other text) character limits, tried in order until the prompt fits.
-_LEVELS = ((600, 6000), (300, 3000), (150, 1500), (0, 750))
+_LEVELS = (
+    (2500, 6000),
+    (1500, 6000),
+    (1000, 6000),
+    (1000, 3000),
+    (600, 3000),
+    (300, 3000),
+    (150, 1500),
+    (0, 750),
+)
 _MAX_AUTHORS = 3
 # Sent with every compact view, so shortening is never mistaken for a flaw in the work.
 VIEW_NOTES = (
@@ -19,10 +28,24 @@ VIEW_NOTES = (
     "from Crossref cannot be recovered. retrieved_evidence is source material attached "
     "automatically, not part of the written answer."
 )
+EVIDENCE_RULES = (
+    "State a paper's methods or findings only as its abstract does. If its abstract is not "
+    "available, give only its title and say its findings are unknown; never infer its methods or "
+    "results from the title."
+)
 
 
 def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else (text[:limit] + " [truncated]").lstrip()
+
+
+def clip_middle(text: str, limit: int) -> str:
+    """Shorten from the middle, because abstracts state their results at the end."""
+    if len(text) <= limit:
+        return text
+    head = limit // 3
+    tail = limit - head
+    return f"{text[:head]} [truncated] {text[-tail:] if tail else ''}".strip()
 
 
 def subtask_view(subtask: Subtask) -> dict[str, Any]:
@@ -47,9 +70,9 @@ def evidence_view(records: list[dict[str, Any]], abstract_chars: int) -> list[di
             "published": record.get("published"),
             "doi": record.get("doi"),
             "url": record.get("url"),
-            "abstract": clip(record["abstract"], abstract_chars)
+            "abstract": clip_middle(record["abstract"], abstract_chars)
             if record.get("abstract")
-            else "not available in Crossref",
+            else "not available; title only, findings unknown",
         }
         for record in records
     ]

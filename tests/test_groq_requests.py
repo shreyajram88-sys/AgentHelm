@@ -11,7 +11,7 @@ from app.config import Settings
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
 from llm.factory import create_llm_provider
 from orchestration.graph import build_workflow
-from tests.stubs import StubResearch, planned
+from tests.stubs import REAL_DOI, StubResearch, planned
 from tools.registry import build_default_registry
 
 # Features listed in Groq's structured-output documentation, plus harmless annotations.
@@ -37,7 +37,7 @@ REPLIES = {
         ]
     },
     "ReviewDraft": {"decision": "APPROVED", "feedback": "ok", "missing_items": []},
-    "FinalResponse": {"final_response": "Done."},
+    "FinalResponse": {"final_response": f"Done ({REAL_DOI})."},
 }
 AGENT_REPLY = {"content": "# Report: a comparison of the evidence", "sources": []}
 
@@ -155,7 +155,7 @@ def test_real_client_waits_for_a_rate_limit(groq, monkeypatch):
     monkeypatch.setattr("llm.providers.langchain_compatible.time.sleep", sleeps.append)
     groq.rate_limits = 1
     result = generate_final(settings_for(groq))
-    assert result.content.final_response == "Done."
+    assert result.content.final_response == f"Done ({REAL_DOI})."
     assert 7 in sleeps
     assert result.metadata.rate_limit_wait_seconds == 7
 
@@ -172,7 +172,7 @@ def test_invalid_reply_is_retried_once_asking_for_a_shorter_one(groq):
     groq.invalid_replies = 1
     result = generate_final(settings_for(groq))
     first, second = [request["messages"] for request in groq.requests]
-    assert result.content.final_response == "Done."
+    assert result.content.final_response == f"Done ({REAL_DOI})."
     assert result.metadata.retry_count == 1
     assert second[: len(first)] == first
     assert "shorter" in second[-1]["content"]

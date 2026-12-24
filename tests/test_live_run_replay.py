@@ -77,8 +77,8 @@ def test_agents_and_reviewer_know_that_shortening_is_deliberate(replay):
     for name, messages in zip(llm.calls, llm.messages, strict=True):
         if name in {"research", "analysis", "writing", "reviewer"}:
             assert "shortened on purpose" in messages[0][1]
-            if PAPERS[0]["doi"] in messages[1][1]:
-                assert "[truncated]" in messages[1][1]
+    # All twelve papers together are too long to send whole.
+    assert "[truncated]" in llm.messages[-1][1][1]
 
 
 def test_replayed_searches_are_short_and_on_one_topic(replay):
@@ -101,7 +101,7 @@ def test_long_author_lists_are_shortened():
 def test_details_missing_from_crossref_are_labelled_not_silently_dropped():
     [view] = evidence_view([{**PAPERS[0], "authors": [], "abstract": None}], 600)
     assert view["authors"] == ["not listed in Crossref"]
-    assert view["abstract"] == "not available in Crossref"
+    assert view["abstract"] == "not available; title only, findings unknown"
 
 
 def test_abstract_left_out_for_space_is_marked():
