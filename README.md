@@ -1,6 +1,6 @@
-﻿# AgentOS — Phase 2
+﻿# AgentHelm — Phase 2
 
-AgentOS is a modular multi-agent orchestration foundation. A Supervisor plans work, delegates dependency-ordered subtasks to specialist agents, routes tool access through an authorized registry, sends outputs through a Reviewer, and synthesizes the accepted result. The offline workflow is deterministic and needs no API key.
+AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans work, delegates dependency-ordered subtasks to specialist agents, routes tool access through an authorized registry, sends outputs through a Reviewer, and synthesizes the accepted result. The offline workflow is deterministic and needs no API key.
 
 ## Features
 
@@ -30,11 +30,13 @@ python -m pip install -e .[dev]
 Copy-Item .env.example .env
 ```
 
-Mock mode is enabled by default, so imports, tests, and the demo need no credentials. For Groq, set `GROQ_API_KEY` and replace `GROQ_MODEL` with the exact model selected by the project owner, then set `AGENTOS_MOCK_MODE=false`. The application rejects blank or template Groq model/key values. Groq uses `GROQ_BASE_URL=https://api.groq.com/openai/v1` and the existing `langchain-openai` client; no extra provider dependency is needed.
+Mock mode is enabled by default, so imports, tests, and the demo need no credentials. For Groq, set `GROQ_API_KEY` and replace `GROQ_MODEL` with the exact model selected by the project owner, then set `AGENTHELM_MOCK_MODE=false`. The application rejects blank or template Groq model/key values. Groq uses `GROQ_BASE_URL=https://api.groq.com/openai/v1` and the existing `langchain-openai` client; no extra provider dependency is needed.
 
 OpenAI compatibility remains available with `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and optional `OPENAI_MODEL` or `OPENAI_BASE_URL`. Gemini key/model fields are reserved for a future adapter and Gemini is not selectable in this phase. Keep `.env` private; `.gitignore` excludes it.
 
 Live research uses `RESEARCH_PROVIDER=crossref` and optionally `CROSSREF_MAILTO` for Crossref's polite pool. Retrieved metadata and abstracts are preserved with DOI URLs; the Research Agent labels its generated explanation separately. Crossref results are deposited scholarly metadata, not full text or a guarantee of peer review. Retrieval errors fail visibly and never switch to mock results. Retrieved content is treated as untrusted input.
+
+Settings use the `AGENTHELM_` prefix. The earlier `AGENTOS_` names still work; if both are set in the same place, `AGENTHELM_` wins.
 
 ## Run the demo
 
@@ -61,7 +63,7 @@ ruff check .
 
 Phase 2 adds a shared provider interface and Groq/OpenAI adapters, structured planning, specialist generation, review, synthesis, bounded transient retries, safe execution metadata, and request mode validation. Mock mode remains deterministic and credential free. See [the Phase 2 implementation report](docs/phase2_implementation.md).
 
-To configure Groq, put the key in a private `.env`, set the exact owner-selected model, and set `AGENTOS_MOCK_MODE=false`. `python -m examples.run_groq_demo` runs mock mode by default. Add `--live` only after configuring Groq. It never prints credentials. Live integration remains unverified unless specifically reported as tested. Claim live retrieval only after a Crossref smoke test succeeds.
+To configure Groq, put the key in a private `.env`, set the exact owner-selected model, and set `AGENTHELM_MOCK_MODE=false`. `python -m examples.run_groq_demo` runs mock mode by default. Add `--live` only after configuring Groq. It never prints credentials. Live integration remains unverified unless specifically reported as tested. Claim live retrieval only after a Crossref smoke test succeeds.
 
 Task detail responses include assumptions and missing information, agent/reviewer outputs, tool results, and safe provider metadata. Usage values are returned only when the provider supplies them. Live research only suggests queries and does not invent findings or citations.
 

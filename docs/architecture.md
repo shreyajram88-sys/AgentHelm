@@ -1,4 +1,4 @@
-﻿# AgentOS Phase 2 Architecture
+﻿# AgentHelm Phase 2 Architecture
 
 The code separates HTTP, orchestration, agents, tools, and shared schemas. The Supervisor owns planning and delegation. Research, Analysis, and Writing each have focused responsibilities; Reviewer provides a distinct quality gate. LangGraph coordinates execution over typed shared state.
 

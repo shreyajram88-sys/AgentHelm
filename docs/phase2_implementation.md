@@ -16,7 +16,7 @@ User prompts and agent outputs are treated as untrusted input in model instructi
 
 ## Configuration and use
 
-Copy `.env.example` to `.env`, provide `GROQ_API_KEY`, set `GROQ_MODEL` to an exact owner-validated model, and set `AGENTOS_MOCK_MODE=false`. `GROQ_BASE_URL` defaults to `https://api.groq.com/openai/v1`. OpenAI remains supported by selecting `LLM_PROVIDER=openai` and configuring its key/model. Never commit `.env`.
+Copy `.env.example` to `.env`, provide `GROQ_API_KEY`, set `GROQ_MODEL` to an exact owner-validated model, and set `AGENTHELM_MOCK_MODE=false`. `GROQ_BASE_URL` defaults to `https://api.groq.com/openai/v1`. OpenAI remains supported by selecting `LLM_PROVIDER=openai` and configuring its key/model. Never commit `.env`.
 
 Run `python -m examples.run_groq_demo` for mock mode. To explicitly send live requests, run `python -m examples.run_groq_demo --live` after configuring Groq. The demo never displays credentials. The default API mode follows server configuration; a conflicting `execution_mode` is rejected with HTTP 409.
 

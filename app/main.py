@@ -1,4 +1,4 @@
-"""FastAPI entry point for the AgentOS orchestration API."""
+"""FastAPI entry point for the AgentHelm orchestration API."""
 
 from fastapi import FastAPI
 
@@ -9,7 +9,11 @@ from app.logging_config import configure_logging
 settings = get_settings()
 configure_logging(settings.log_level)
 
-app = FastAPI(title="AgentOS", version="0.1.0", description="Phase 1 multi-agent orchestration API")
+app = FastAPI(
+    title="AgentHelm",
+    version="0.1.0",
+    description="Phase 1 multi-agent orchestration API",
+)
 app.include_router(tasks_router)
 
 

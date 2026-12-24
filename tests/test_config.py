@@ -70,3 +70,44 @@ def test_gemini_credentials_are_reserved_for_future_adapter(monkeypatch):
 def test_unsupported_provider_is_rejected_by_settings():
     with pytest.raises(ValidationError, match="llm_provider"):
         Settings(_env_file=None, mock_mode=True, llm_provider="gemini")
+
+
+def test_settings_read_the_agenthelm_prefix(monkeypatch):
+    monkeypatch.setenv("AGENTHELM_MAX_RETRIES", "4")
+    assert Settings(_env_file=None).max_retries == 4
+
+
+def test_settings_still_read_the_legacy_prefix(monkeypatch):
+    monkeypatch.setenv("AGENTOS_MAX_RETRIES", "4")
+    assert Settings(_env_file=None).max_retries == 4
+
+
+def test_agenthelm_prefix_wins_over_legacy_prefix(monkeypatch):
+    monkeypatch.setenv("AGENTOS_MAX_RETRIES", "4")
+    monkeypatch.setenv("AGENTHELM_MAX_RETRIES", "1")
+    monkeypatch.setenv("AGENTOS_GROQ_MODEL", "legacy-model")
+    monkeypatch.setenv("AGENTHELM_GROQ_MODEL", "new-model")
+    settings = Settings(_env_file=None)
+    assert settings.max_retries == 1
+    assert settings.groq_model == "new-model"
+
+
+def test_env_file_accepts_both_prefixes(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("AGENTOS_MAX_RETRIES=4\nAGENTHELM_API_PORT=9000\n", encoding="utf-8")
+    settings = Settings(_env_file=env_file)
+    assert settings.max_retries == 4
+    assert settings.api_port == 9000
+
+
+def test_environment_overrides_env_file_across_prefixes(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("AGENTHELM_MAX_RETRIES=1\n", encoding="utf-8")
+    monkeypatch.setenv("AGENTOS_MAX_RETRIES", "4")
+    assert Settings(_env_file=env_file).max_retries == 4
+
+
+def test_api_is_titled_agenthelm():
+    from app.main import app
+
+    assert app.title == "AgentHelm"

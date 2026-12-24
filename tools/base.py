@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 InputT = TypeVar("InputT", bound=BaseModel)
 OutputT = TypeVar("OutputT", bound=BaseModel)
-_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="agentos-tool")
+_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="agenthelm-tool")
 
 
 class ToolExecutionError(RuntimeError):

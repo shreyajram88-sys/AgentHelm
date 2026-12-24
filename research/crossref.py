@@ -35,7 +35,7 @@ class CrossrefResearchProvider:
             f"{self.endpoint}?{urlencode(params)}",
             headers={
                 "Accept": "application/json",
-                "User-Agent": "AgentOS/0.2 (research retrieval)",
+                "User-Agent": "AgentHelm/0.2 (research retrieval)",
             },
         )
         try:

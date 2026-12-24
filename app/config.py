@@ -4,64 +4,77 @@ from functools import lru_cache
 from typing import Literal
 
 from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+ENV_PREFIX = "AGENTHELM_"
+LEGACY_ENV_PREFIX = "AGENTOS_"  # Project name before the rename; still accepted.
+
+
+def _env_names(name: str) -> AliasChoices:
+    return AliasChoices(name, ENV_PREFIX + name, LEGACY_ENV_PREFIX + name)
 
 
 class Settings(BaseSettings):
     """Runtime settings; secrets are read only from the environment."""
 
     model_config = SettingsConfigDict(
-        env_prefix="AGENTOS_", env_file=".env", extra="ignore", populate_by_name=True
+        env_prefix=ENV_PREFIX, env_file=".env", extra="ignore", populate_by_name=True
     )
 
     mock_mode: bool = True
     llm_provider: Literal["groq", "openai"] = Field(
         default="groq",
-        validation_alias=AliasChoices("LLM_PROVIDER", "AGENTOS_LLM_PROVIDER"),
+        validation_alias=_env_names("LLM_PROVIDER"),
     )
     groq_api_key: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices("GROQ_API_KEY", "AGENTOS_GROQ_API_KEY"),
+        validation_alias=_env_names("GROQ_API_KEY"),
     )
     groq_model: str = Field(
         default="",
-        validation_alias=AliasChoices("GROQ_MODEL", "AGENTOS_GROQ_MODEL"),
+        validation_alias=_env_names("GROQ_MODEL"),
     )
     groq_base_url: AnyHttpUrl = Field(
         default="https://api.groq.com/openai/v1",
-        validation_alias=AliasChoices("GROQ_BASE_URL", "AGENTOS_GROQ_BASE_URL"),
+        validation_alias=_env_names("GROQ_BASE_URL"),
     )
     research_provider: Literal["crossref"] = Field(
         default="crossref",
-        validation_alias=AliasChoices("RESEARCH_PROVIDER", "AGENTOS_RESEARCH_PROVIDER"),
+        validation_alias=_env_names("RESEARCH_PROVIDER"),
     )
     crossref_mailto: str = Field(
         default="",
-        validation_alias=AliasChoices("CROSSREF_MAILTO", "AGENTOS_CROSSREF_MAILTO"),
+        validation_alias=_env_names("CROSSREF_MAILTO"),
     )
     research_timeout_seconds: float = Field(default=12.0, gt=0, le=60)
     # Keep the original model setting as a fallback for existing OpenAI configurations.
     model_name: str = "gpt-4o-mini"
     openai_api_key: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices("OPENAI_API_KEY", "AGENTOS_OPENAI_API_KEY"),
+        validation_alias=_env_names("OPENAI_API_KEY"),
     )
     openai_model: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("OPENAI_MODEL", "AGENTOS_OPENAI_MODEL"),
+        validation_alias=_env_names("OPENAI_MODEL"),
     )
     openai_base_url: AnyHttpUrl | None = Field(
         default=None,
-        validation_alias=AliasChoices("OPENAI_BASE_URL", "AGENTOS_OPENAI_BASE_URL"),
+        validation_alias=_env_names("OPENAI_BASE_URL"),
     )
     # Reserved configuration for a future Gemini adapter; Phase 1 does not select Gemini.
     gemini_api_key: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices("GEMINI_API_KEY", "AGENTOS_GEMINI_API_KEY"),
+        validation_alias=_env_names("GEMINI_API_KEY"),
     )
     gemini_model: str = Field(
         default="",
-        validation_alias=AliasChoices("GEMINI_MODEL", "AGENTOS_GEMINI_MODEL"),
+        validation_alias=_env_names("GEMINI_MODEL"),
     )
     llm_temperature: float = Field(default=0.1, ge=0.0, le=2.0)
     llm_max_tokens: int = Field(default=2048, ge=1, le=100_000)
@@ -78,6 +91,30 @@ class Settings(BaseSettings):
     max_retries: int = Field(default=2, ge=0, le=5)
     max_plan_tasks: int = Field(default=6, ge=1, le=20)
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: DotEnvSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Read legacy names too, ranked just below the current names in the same source."""
+        return (
+            init_settings,
+            env_settings,
+            EnvSettingsSource(settings_cls, env_prefix=LEGACY_ENV_PREFIX),
+            dotenv_settings,
+            DotEnvSettingsSource(
+                settings_cls,
+                env_file=dotenv_settings.env_file,
+                env_file_encoding=dotenv_settings.env_file_encoding,
+                env_prefix=LEGACY_ENV_PREFIX,
+            ),
+            file_secret_settings,
+        )
 
     @model_validator(mode="after")
     def require_key_outside_mock(self) -> "Settings":

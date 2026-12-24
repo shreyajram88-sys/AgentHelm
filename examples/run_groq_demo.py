@@ -17,7 +17,7 @@ def main() -> None:
     if args.live:
         settings = Settings()
         if settings.mock_mode or settings.llm_provider != "groq":
-            parser.error("--live requires AGENTOS_MOCK_MODE=false and LLM_PROVIDER=groq")
+            parser.error("--live requires AGENTHELM_MOCK_MODE=false and LLM_PROVIDER=groq")
     else:
         settings = Settings(mock_mode=True)
 

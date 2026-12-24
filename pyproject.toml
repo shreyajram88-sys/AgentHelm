@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentos-phase1"
+name = "agenthelm"
 version = "0.1.0"
 description = "A modular multi-agent orchestration platform, Phase 1"
 requires-python = ">=3.11"

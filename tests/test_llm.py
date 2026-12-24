@@ -171,7 +171,7 @@ def test_invalid_provider_selection_fails_safely():
 
 def test_structured_logs_allow_safe_metadata_but_not_prompt_fields():
     record = logging.LogRecord(
-        name="agentos.llm",
+        name="agenthelm.llm",
         level=logging.INFO,
         pathname=__file__,
         lineno=1,
