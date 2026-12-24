@@ -1,0 +1,132 @@
+{
+  "planned_query": "large language model reliability, LLM robustness, LLM safety, LLM application stability, LLM evaluation",
+  "suggested_queries": [
+    "LLM robustness evaluation, LLM safety mechanisms, LLM reliability benchmarking, LLM alignment techniques, error mitigation in large language models",
+    "LLM reliability evaluation framework, LLM robustness testing methods, LLM safety alignment techniques, error mitigation in large language models, trustworthy LLM deployment standards"
+  ],
+  "papers": [
+    {
+      "doi": "10.14293/pr2199.004004.v1",
+      "title": "Application and Impact of Large Language Model (LLM) Agents in Financial Operations and Public Policy",
+      "authors": [
+        "Mckenzie Izev",
+        "Greg Johansson"
+      ],
+      "published": "2026-7-7",
+      "url": "https://doi.org/10.14293/pr2199.004004.v1",
+      "abstract_chars": 2007
+    },
+    {
+      "doi": "10.47576/2949-1908.2026.6.6.003",
+      "title": "Применение LLM (Large Language Model) на основе комплексного подхода (дообучение + LLM firewall + On-Premise) для обеспечения максимального уровня экономической безопасности и эффективности предприятий молочной промышленности",
+      "authors": [
+        "И.В. Ермаков",
+        "В.В. Филатов"
+      ],
+      "published": "2026-6-9",
+      "url": "https://doi.org/10.47576/2949-1908.2026.6.6.003",
+      "abstract_chars": 1764
+    },
+    {
+      "doi": "10.20944/preprints202610.1366.v1",
+      "title": "Trustworthy LLM Harnesses: A Measurement Framework for Correctness, Quality, Efficiency, Reliability, Robustness, Safety, and Fairness",
+      "authors": [
+        "Shudong Sun"
+      ],
+      "published": "2026-10-14",
+      "url": "https://doi.org/10.20944/preprints202610.1366.v1",
+      "abstract_chars": 1609
+    },
+    {
+      "doi": "10.1002/cpz1.70463",
+      "title": "Dataset Readiness Assessment With Large Language Model (DRAFT–LLM): A Multi‐Axis Audit Guided by LLM",
+      "authors": [
+        "Guillaume Guerard",
+        "Sonia Djebali"
+      ],
+      "published": "2026-9",
+      "url": "https://doi.org/10.1002/cpz1.70463",
+      "abstract_chars": 2364
+    },
+    {
+      "doi": "10.31224/3842",
+      "title": "Large Language Models(LLM) for Automating 20 Questions Game",
+      "authors": [
+        "CRS KUMAR"
+      ],
+      "published": "2024-8-12",
+      "url": "https://doi.org/10.31224/3842",
+      "abstract_chars": 1993
+    },
+    {
+      "doi": "10.1007/978-3-031-54827-7_22",
+      "title": "LLM Detectors",
+      "authors": [
+        "Henrique Da Silva Gameiro"
+      ],
+      "published": "2024",
+      "url": "https://doi.org/10.1007/978-3-031-54827-7_22",
+      "abstract_chars": 1123
+    },
+    {
+      "doi": "10.1007/978-3-031-54827-7_25",
+      "title": "Standards for LLM Security",
+      "authors": [
+        "Subhabrata Majumdar"
+      ],
+      "published": "2024",
+      "url": "https://doi.org/10.1007/978-3-031-54827-7_25",
+      "abstract_chars": 986
+    },
+    {
+      "doi": "10.36227/techrxiv.176521139.94618209/v1",
+      "title": "BP-LLM: Belief Propagation for Binary Feedback in Large Language Model Alignment",
+      "authors": [
+        "Jessica E. Liang"
+      ],
+      "published": "2025-12-8",
+      "url": "https://doi.org/10.36227/techrxiv.176521139.94618209/v1",
+      "abstract_chars": 1424
+    },
+    {
+      "doi": "10.53962/p2sd-dqnt",
+      "title": "Around meta-analysis (15): emerging Large Language Models (LLM) tools",
+      "authors": [
+        "Magorzata Lagisz"
+      ],
+      "published": "2024-1-30",
+      "url": "https://doi.org/10.53962/p2sd-dqnt",
+      "abstract_chars": 370
+    },
+    {
+      "doi": "10.36227/techrxiv.175329267.71975279/v1",
+      "title": "HCEF-LLM: A Human-Centric Evaluation Framework for Advancing Large Language Models as Ideal Intelligent Partners",
+      "authors": [
+        "Pingfan Wang",
+        "Linyuan Deng"
+      ],
+      "published": "2025-7-23",
+      "url": "https://doi.org/10.36227/techrxiv.175329267.71975279/v1",
+      "abstract_chars": 1487
+    },
+    {
+      "doi": "10.4018/979-8-3373-7133-7.ch007",
+      "title": "Trustworthy and Explainable LLM Security Frameworks",
+      "authors": [
+        "Naresh Tiwari",
+        "Sachi Nandan Mohanty"
+      ],
+      "published": "2025-11-14",
+      "url": "https://doi.org/10.4018/979-8-3373-7133-7.ch007",
+      "abstract_chars": 1421
+    },
+    {
+      "doi": "10.5040/bci-0kh1.ch-003",
+      "title": "Choosing an LLM for Your Application",
+      "authors": [],
+      "published": "2024",
+      "url": "https://doi.org/10.5040/bci-0kh1.ch-003",
+      "abstract_chars": 0
+    }
+  ]
+}

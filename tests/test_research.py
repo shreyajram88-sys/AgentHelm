@@ -91,3 +91,16 @@ def test_search_considers_more_candidates_than_it_returns():
 def test_duplicate_records_in_one_search_are_removed():
     items = [work("a", title="Same Title"), work("b", title="Same title."), work("c")]
     assert search_returning(items, 5)[0] == ["10.1000/a", "10.1000/c"]
+
+
+def test_an_abstract_does_not_lift_a_weak_match_over_the_best_ones():
+    items = [work(f"best{i}") for i in range(5)] + [work(f"mid{i}") for i in range(5)]
+    items += [work(f"weak{i}", "Text.") for i in range(10)]
+    assert search_returning(items, 5)[0] == [f"10.1000/best{i}" for i in range(5)]
+
+
+def test_the_best_match_is_returned_even_without_an_abstract():
+    items = [work("best")] + [work(f"other{i}", "Text.") for i in range(19)]
+    dois = search_returning(items, 5)[0]
+    assert len(dois) == 5
+    assert "10.1000/best" in dois

@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from research.base import RESULTS_PER_SEARCH
-from research.evidence import abstracts_first, merge_records
+from research.evidence import merge_records, prefer_abstracts
 
 CANDIDATES_PER_SEARCH = 20
 # Told to the planner so it only asks for work this search can support.
@@ -75,7 +75,7 @@ class CrossrefResearchProvider:
             raise ResearchRetrievalError(
                 "Crossref returned an invalid research response. No evidence was accepted."
             ) from None
-        return abstracts_first(merge_records([], records))[: max(1, min(limit, 10))]
+        return prefer_abstracts(merge_records([], records))[: max(1, min(limit, 10))]
 
     @staticmethod
     def _record(item: Any) -> dict[str, Any] | None:

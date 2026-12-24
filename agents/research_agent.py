@@ -8,7 +8,7 @@ from agents.prompting import evidence_view
 from llm.base import LLMProvider
 from research.base import RESULTS_PER_SEARCH, ResearchProvider
 from research.crossref import ResearchRetrievalError
-from research.evidence import abstracts_first, merge_records
+from research.evidence import focused_query, merge_records
 from tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ class ResearchAgent(BaseAgent):
             else data.subtask.description
         )
         if not self.settings.mock_mode:
-            topic = data.subtask.search_query.strip() or data.subtask.description
+            topic = focused_query(data.subtask.search_query) or data.subtask.description
             if self.research_provider is None:
                 raise AgentExecutionError(
                     "Live research retrieval is not configured; no evidence was retrieved.",
@@ -71,7 +71,7 @@ class ResearchAgent(BaseAgent):
         previous = data.previous_output.structured_data if data.previous_output else {}
         earlier = previous.get("retrieved_evidence", [])
         tried = previous.get("search_queries", [])
-        query = " ".join(data.suggested_search_query.split())[:200] if earlier else planned_query
+        query = focused_query(data.suggested_search_query) if earlier else planned_query
         if not query or query.casefold() in {item.casefold() for item in tried}:
             return earlier, tried, "no_new_search"
 
@@ -83,7 +83,7 @@ class ResearchAgent(BaseAgent):
                 raise AgentExecutionError(str(exc), category="research_retrieval") from None
             found = []
         if found:
-            return abstracts_first(merge_records(earlier, found)), queries, "success"
+            return merge_records(earlier, found), queries, "success"
         if not earlier:
             raise AgentExecutionError(
                 "Research retrieval returned no usable sources; no evidence was accepted.",

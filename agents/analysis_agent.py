@@ -46,6 +46,8 @@ class AnalysisAgent(BaseAgent):
                 findings = [
                     {
                         "title": record.get("title"),
+                        "authors": record.get("authors"),
+                        "published": record.get("published"),
                         "abstract": record.get("abstract"),
                         "doi": record.get("doi"),
                         "url": record.get("url"),

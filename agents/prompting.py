@@ -10,10 +10,18 @@ from orchestration.state import AgentOutput, Subtask
 _RESERVED_TOKENS = 400  # Room for the system message.
 # (abstract, other text) character limits, tried in order until the prompt fits.
 _LEVELS = ((600, 6000), (300, 3000), (150, 1500), (0, 750))
+_MAX_AUTHORS = 3
+# Sent with every compact view, so shortening is never mistaken for a flaw in the work.
+VIEW_NOTES = (
+    "Abstracts, long text, and long author lists are shortened on purpose to save space, marked "
+    "'[truncated]' or 'and N more'; that is not a flaw in the work. Details marked as missing "
+    "from Crossref cannot be recovered. retrieved_evidence is source material attached "
+    "automatically, not part of the written answer."
+)
 
 
 def clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[:limit] + " [truncated]"
+    return text if len(text) <= limit else (text[:limit] + " [truncated]").lstrip()
 
 
 def subtask_view(subtask: Subtask) -> dict[str, Any]:
@@ -22,19 +30,28 @@ def subtask_view(subtask: Subtask) -> dict[str, Any]:
     )
 
 
+def _authors_view(authors: list[str]) -> list[str]:
+    if not authors:
+        return ["not listed in Crossref"]
+    view = [clip(name, 80) for name in authors[:_MAX_AUTHORS]]
+    hidden = len(authors) - len(view)
+    return [*view, f"and {hidden} more"] if hidden else view
+
+
 def evidence_view(records: list[dict[str, Any]], abstract_chars: int) -> list[dict[str, Any]]:
-    view = []
-    for record in records:
-        item = {
+    return [
+        {
             "title": clip(str(record.get("title") or ""), 300),
+            "authors": _authors_view(record.get("authors") or []),
             "published": record.get("published"),
             "doi": record.get("doi"),
             "url": record.get("url"),
+            "abstract": clip(record["abstract"], abstract_chars)
+            if record.get("abstract")
+            else "not available in Crossref",
         }
-        if abstract_chars and record.get("abstract"):
-            item["abstract"] = clip(record["abstract"], abstract_chars)
-        view.append(item)
-    return view
+        for record in records
+    ]
 
 
 def output_view(

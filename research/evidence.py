@@ -1,6 +1,11 @@
 """Combine and order retrieved records without inventing or silently losing any."""
 
+import re
 from typing import Any
+
+_ABSTRACT_BOOST = 5
+_MIN_QUERY_WORDS = 3
+_MAX_QUERY_WORDS = 8
 
 
 def _title_key(record: dict[str, Any]) -> str:
@@ -28,6 +33,23 @@ def merge_records(
     return merged
 
 
-def abstracts_first(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Move records with abstracts to the front, otherwise keeping relevance order."""
-    return sorted(records, key=lambda record: not record.get("abstract"))
+def prefer_abstracts(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Move records with abstracts up, but only a few places, so weak matches stay behind.
+
+    Records must arrive in relevance order.
+    """
+    ranked = sorted(
+        enumerate(records),
+        key=lambda item: item[0] + (0 if item[1].get("abstract") else _ABSTRACT_BOOST),
+    )
+    return [record for _, record in ranked]
+
+
+def focused_query(text: str) -> str:
+    """Keep one short topic: models often pack several comma-separated searches into one."""
+    words: list[str] = []
+    for phrase in re.split(r"[,;|\n]", text):
+        words += phrase.split()
+        if len(words) >= _MIN_QUERY_WORDS:
+            break
+    return " ".join(words[:_MAX_QUERY_WORDS])
