@@ -22,6 +22,7 @@ class LLMExecutionMetadata(BaseModel):
     output_tokens: int | None = Field(default=None, ge=0)
     total_tokens: int | None = Field(default=None, ge=0)
     retry_count: int = Field(default=0, ge=0)
+    rate_limit_wait_seconds: float = Field(default=0.0, ge=0)
     status: str = "success"
     error_category: str | None = None
     provider_status: int | None = None

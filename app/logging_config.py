@@ -15,6 +15,8 @@ _SAFE_FIELDS = (
     "output_tokens",
     "total_tokens",
     "retry_count",
+    "wait_seconds",
+    "rate_limit_wait_seconds",
     "status",
     "error_category",
     "provider_status",

@@ -1,6 +1,7 @@
 """Shared LangChain adapter logic for OpenAI-compatible chat endpoints."""
 
 import logging
+import math
 import random
 import re
 import time
@@ -65,6 +66,18 @@ def safe_error_details(error: Exception) -> dict[str, Any]:
     }
 
 
+def requested_wait_seconds(error: Exception) -> float | None:
+    """Return the provider's ``retry-after`` delay, or None if absent or unusable."""
+    headers = getattr(getattr(error, "response", None), "headers", None) or {}
+    try:
+        seconds = float(headers.get("retry-after"))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(seconds) or seconds < 0:
+        return None
+    return max(seconds, 1.0)  # A zero delay must still count towards the cap.
+
+
 class LangChainCompatibleProvider:
     """Adds schema parsing, bounded transient retries, usage extraction, and safe logs."""
 
@@ -79,6 +92,7 @@ class LangChainCompatibleProvider:
         retry_base_seconds: float,
         retry_max_seconds: float,
         max_prompt_tokens: int | None = None,
+        rate_limit_max_wait_seconds: float = 0,
     ) -> None:
         self.provider_name = provider_name
         self.model_name = model_name
@@ -88,6 +102,7 @@ class LangChainCompatibleProvider:
         self.retry_base_seconds = retry_base_seconds
         self.retry_max_seconds = retry_max_seconds
         self.max_prompt_tokens = max_prompt_tokens
+        self.rate_limit_max_wait_seconds = rate_limit_max_wait_seconds
 
     def generate(
         self,
@@ -101,13 +116,23 @@ class LangChainCompatibleProvider:
         started_at = datetime.now(UTC)
         started = perf_counter()
         retries = 0
+        rate_limit_waits = 0
+        waited = 0.0
         while True:
+            requested_wait = None
             try:
                 self._check_prompt_size(messages)
                 content, raw = self._invoke(messages, response_schema)
                 metadata = self._metadata(
-                    raw, agent_name, started_at, perf_counter() - started, retries, "success", None
+                    raw,
+                    agent_name,
+                    started_at,
+                    perf_counter() - started,
+                    retries + rate_limit_waits,
+                    "success",
+                    None,
                 )
+                metadata.rate_limit_wait_seconds = waited
                 logger.info(
                     "LLM request completed",
                     extra=self._log_fields(metadata),
@@ -119,6 +144,29 @@ class LangChainCompatibleProvider:
             except Exception as exc:
                 category, retryable = classify_provider_error(exc)
                 details = safe_error_details(exc)
+                if category == LLMErrorCategory.RATE_LIMIT:
+                    requested_wait = requested_wait_seconds(exc)
+
+            if requested_wait is not None and self.rate_limit_max_wait_seconds > 0:
+                # The provider named a delay, so guessing a shorter one would only fail again.
+                retryable = False
+                within_cap = waited + requested_wait <= self.rate_limit_max_wait_seconds
+                if self.max_retries > 0 and within_cap:
+                    logger.warning(
+                        "LLM rate limit reached; waiting as requested",
+                        extra={
+                            "provider": self.provider_name,
+                            "model": self.model_name,
+                            "agent_name": agent_name,
+                            "wait_seconds": requested_wait,
+                            "error_category": category.value,
+                            **details,
+                        },
+                    )
+                    rate_limit_waits += 1
+                    waited += requested_wait
+                    time.sleep(requested_wait)
+                    continue
 
             if retryable and retries < self.max_retries:
                 delay_ceiling = min(
@@ -147,7 +195,8 @@ class LangChainCompatibleProvider:
                 agent_name=agent_name,
                 started_at=started_at,
                 duration_seconds=perf_counter() - started,
-                retry_count=retries,
+                retry_count=retries + rate_limit_waits,
+                rate_limit_wait_seconds=waited,
                 status="error",
                 error_category=category.value,
                 **details,
@@ -230,6 +279,7 @@ class LangChainCompatibleProvider:
             "output_tokens": metadata.output_tokens,
             "total_tokens": metadata.total_tokens,
             "retry_count": metadata.retry_count,
+            "rate_limit_wait_seconds": metadata.rate_limit_wait_seconds,
             "status": metadata.status,
             "error_category": metadata.error_category,
             "provider_status": metadata.provider_status,

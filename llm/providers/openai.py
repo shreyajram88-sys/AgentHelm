@@ -31,6 +31,7 @@ class OpenAIProvider(LangChainCompatibleProvider):
             structured_output_method=settings.structured_output_method,
             max_retries=settings.llm_max_retries,
             max_prompt_tokens=settings.llm_max_prompt_tokens,
+            rate_limit_max_wait_seconds=settings.llm_rate_limit_max_wait_seconds,
             retry_base_seconds=settings.llm_retry_base_seconds,
             retry_max_seconds=settings.llm_retry_max_seconds,
         )

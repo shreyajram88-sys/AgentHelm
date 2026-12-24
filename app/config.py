@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     llm_retry_base_seconds: float = Field(default=0.5, ge=0, le=10)
     llm_retry_max_seconds: float = Field(default=4.0, gt=0, le=30)
+    # Longest total time one call may wait for provider rate limits; 0 disables waiting.
+    llm_rate_limit_max_wait_seconds: float = Field(default=90.0, ge=0, le=600)
     structured_output_method: Literal["function_calling", "json_schema", "json_mode"] = (
         "function_calling"
     )
