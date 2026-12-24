@@ -158,6 +158,8 @@ def build_workflow(
             )
             if task is None:
                 raise ValueError("Current subtask does not exist")
+            reviews = state.get("reviewer_feedback", [])
+            last_review = reviews[-1] if task.retry_count and reviews else None
             with supervisor.registry.capture(new_tool_results):
                 output = supervisor.delegate(
                     task.assigned_specialist,
@@ -168,10 +170,17 @@ def build_workflow(
                             for item in state.get("agent_outputs", [])
                             if item.task_id in task.dependencies
                         ],
-                        "revision_feedback": (
-                            state.get("reviewer_feedback", [])[-1].feedback
-                            if task.retry_count and state.get("reviewer_feedback")
-                            else ""
+                        "revision_feedback": last_review.feedback if last_review else "",
+                        "suggested_search_query": (
+                            last_review.suggested_search_query if last_review else ""
+                        ),
+                        "previous_output": next(
+                            (
+                                item
+                                for item in state.get("agent_outputs", [])
+                                if item.task_id == task.task_id
+                            ),
+                            None,
                         ),
                         "revision": task.retry_count,
                     },

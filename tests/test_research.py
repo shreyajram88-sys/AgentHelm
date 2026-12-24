@@ -60,3 +60,34 @@ def test_crossref_http_failure_reports_only_the_status():
         with pytest.raises(ResearchRetrievalError, match=r"failed \(HTTP 429\)") as raised:
             CrossrefResearchProvider().search("test research")
     assert "private" not in str(raised.value)
+
+
+def search_returning(items, limit):
+    body = BytesIO(json.dumps({"message": {"items": items}}).encode())
+    with patch("research.crossref.urlopen", return_value=body) as opened:
+        records = CrossrefResearchProvider().search("test research", limit=limit)
+    return [record["doi"] for record in records], opened.call_args.args[0].full_url
+
+
+def work(name, abstract=None, title=None):
+    return {"DOI": f"10.1000/{name}", "title": [title or name], "abstract": abstract}
+
+
+def test_records_with_abstracts_come_first_in_relevance_order():
+    items = [work("a"), work("b", "Text."), work("c"), work("d", "Text."), work("e", "Text.")]
+    assert search_returning(items, 4)[0] == ["10.1000/b", "10.1000/d", "10.1000/e", "10.1000/a"]
+
+
+def test_records_without_abstracts_are_still_returned_when_that_is_all_there_is():
+    assert search_returning([work("a"), work("b")], 5)[0] == ["10.1000/a", "10.1000/b"]
+
+
+def test_search_considers_more_candidates_than_it_returns():
+    dois, url = search_returning([work(str(i)) for i in range(20)], 5)
+    assert len(dois) == 5
+    assert "rows=20" in url
+
+
+def test_duplicate_records_in_one_search_are_removed():
+    items = [work("a", title="Same Title"), work("b", title="Same title."), work("c")]
+    assert search_returning(items, 5)[0] == ["10.1000/a", "10.1000/c"]

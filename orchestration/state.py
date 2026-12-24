@@ -104,6 +104,7 @@ class ReviewFeedback(BaseModel):
     decision: ReviewerDecision
     feedback: str
     missing_items: list[str] = Field(default_factory=list)
+    suggested_search_query: str = ""
     llm_metadata: LLMExecutionMetadata | None = None
 
 

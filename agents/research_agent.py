@@ -1,13 +1,17 @@
 """Research specialist. Offline findings are always labeled synthetic."""
 
+import logging
 from typing import Any
 
 from agents.base_agent import AgentExecutionError, AgentInput, AgentOutputSchema, BaseAgent
 from agents.prompting import evidence_view
 from llm.base import LLMProvider
-from research.base import ResearchProvider
+from research.base import RESULTS_PER_SEARCH, ResearchProvider
 from research.crossref import ResearchRetrievalError
+from research.evidence import abstracts_first, merge_records
 from tools.registry import ToolRegistry
+
+logger = logging.getLogger(__name__)
 
 
 class ResearchAgent(BaseAgent):
@@ -39,20 +43,13 @@ class ResearchAgent(BaseAgent):
                     "Live research retrieval is not configured; no evidence was retrieved.",
                     category="research_retrieval",
                 )
-            try:
-                evidence = self.research_provider.search(topic, limit=5)
-            except ResearchRetrievalError as exc:
-                raise AgentExecutionError(str(exc), category="research_retrieval") from None
-            if not evidence:
-                raise AgentExecutionError(
-                    "Research retrieval returned no usable sources; no evidence was accepted.",
-                    category="research_retrieval",
-                )
+            evidence, queries, status = self._gather_evidence(data, topic)
             sources = [record["url"] for record in evidence]
             return {
                 "topic": topic,
                 "retrieval_provider": self.research_provider.name,
-                "retrieval_status": "success",
+                "retrieval_status": status,
+                "search_queries": queries,
                 "retrieved_evidence": evidence,
                 "sources": sources,
             }
@@ -66,6 +63,37 @@ class ResearchAgent(BaseAgent):
             "structured_data": body,
             "sources": ["deterministic research mock"],
         }
+
+    def _gather_evidence(
+        self, data: AgentInput, planned_query: str
+    ) -> tuple[list[dict[str, Any]], list[str], str]:
+        """Search once per distinct query, adding to papers found in earlier attempts."""
+        previous = data.previous_output.structured_data if data.previous_output else {}
+        earlier = previous.get("retrieved_evidence", [])
+        tried = previous.get("search_queries", [])
+        query = " ".join(data.suggested_search_query.split())[:200] if earlier else planned_query
+        if not query or query.casefold() in {item.casefold() for item in tried}:
+            return earlier, tried, "no_new_search"
+
+        queries = [*tried, query]
+        try:
+            found = self.research_provider.search(query, limit=RESULTS_PER_SEARCH)
+        except ResearchRetrievalError as exc:
+            if not earlier:
+                raise AgentExecutionError(str(exc), category="research_retrieval") from None
+            found = []
+        if found:
+            return abstracts_first(merge_records(earlier, found)), queries, "success"
+        if not earlier:
+            raise AgentExecutionError(
+                "Research retrieval returned no usable sources; no evidence was accepted.",
+                category="research_retrieval",
+            )
+        logger.warning(
+            "Follow-up research search found nothing; keeping earlier papers",
+            extra={"agent_name": self.name, "error_category": "research_retrieval"},
+        )
+        return earlier, queries, "follow_up_search_failed"
 
     def _finalize_output(
         self, data: AgentInput, context: dict[str, Any], result: AgentOutputSchema
@@ -96,6 +124,7 @@ class ResearchAgent(BaseAgent):
                 "live_research_available": True,
                 "retrieval_provider": context["retrieval_provider"],
                 "retrieval_status": context["retrieval_status"],
+                "search_queries": context["search_queries"],
                 "retrieved_evidence": evidence,
                 "llm_generated_explanation": explanation,
             },

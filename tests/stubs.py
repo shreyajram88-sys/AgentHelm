@@ -46,12 +46,15 @@ class ScriptedLLM:
         }
         self.analysis = analysis
         self.report = report
+        self.reviews = []  # Scripted decisions; the last one repeats.
         self.calls = []
         self.messages = []
 
     def generate(self, messages, *, agent_name, response_schema=None, mock_response=None):
         self.calls.append(agent_name)
         self.messages.append(messages)
+        if response_schema.__name__ == "ReviewDraft" and self.reviews:
+            self.replies["ReviewDraft"] = self.reviews.pop(0)
         reply = self.replies.get(response_schema.__name__) or {
             "content": self.analysis if agent_name == "analysis" else self.report
         }

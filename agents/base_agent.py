@@ -16,6 +16,8 @@ class AgentInput(BaseModel):
     subtask: Subtask
     prior_outputs: list[AgentOutput] = Field(default_factory=list)
     revision_feedback: str = ""
+    suggested_search_query: str = ""
+    previous_output: AgentOutput | None = None
     revision: int = 0
 
 

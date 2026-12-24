@@ -46,6 +46,7 @@ def output_view(
     if isinstance(records, list):
         explanation = output.structured_data.get("llm_generated_explanation", "")
         view["content"] = clip(explanation, text_chars)
+        view["search_queries"] = output.structured_data.get("search_queries", [])
         if include_evidence:
             view["retrieved_evidence"] = evidence_view(records, abstract_chars)
     else:

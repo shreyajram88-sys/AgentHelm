@@ -8,6 +8,17 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from research.base import RESULTS_PER_SEARCH
+from research.evidence import abstracts_first, merge_records
+
+CANDIDATES_PER_SEARCH = 20
+# Told to the planner so it only asks for work this search can support.
+SEARCH_LIMITS = (
+    f"Research runs a keyword search of Crossref and gets up to {RESULTS_PER_SEARCH} records per "
+    "search: title, authors, date, DOI, and only sometimes an abstract. It has no full text or "
+    "web access, and it cannot filter by date, venue, or study type."
+)
+
 
 class ResearchRetrievalError(RuntimeError):
     """A safe, user-facing retrieval failure without response body details."""
@@ -27,8 +38,8 @@ class CrossrefResearchProvider:
         clean_query = query.strip()
         if not clean_query:
             raise ValueError("Research query cannot be empty")
-        rows = max(1, min(limit, 10))
-        params = {"query.bibliographic": clean_query, "rows": rows}
+        # Fetch extra candidates, because many deposited records have no abstract.
+        params = {"query.bibliographic": clean_query, "rows": CANDIDATES_PER_SEARCH}
         if self.mailto:
             params["mailto"] = self.mailto
         request = Request(
@@ -64,7 +75,7 @@ class CrossrefResearchProvider:
             raise ResearchRetrievalError(
                 "Crossref returned an invalid research response. No evidence was accepted."
             ) from None
-        return records
+        return abstracts_first(merge_records([], records))[: max(1, min(limit, 10))]
 
     @staticmethod
     def _record(item: Any) -> dict[str, Any] | None:
