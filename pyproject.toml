@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentos-phase1"
+version = "0.1.0"
+description = "A modular multi-agent orchestration platform, Phase 1"
+requires-python = ">=3.11"
+dependencies = [
+  "langgraph>=0.2.60,<1.1",
+  "langchain-core>=0.3.28,<2",
+  "langchain-openai>=0.3.0,<2",
+  "pydantic>=2.10,<3",
+  "pydantic-settings>=2.7,<3",
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.34,<1",
+  "python-dotenv>=1.0,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3,<9", "httpx>=0.28,<1", "ruff>=0.9,<1"]
+
+[tool.setuptools.packages.find]
+include = ["app*", "agents*", "orchestration*", "tools*", "api*", "llm*", "research*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

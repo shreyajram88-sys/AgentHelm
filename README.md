@@ -1,0 +1,72 @@
+﻿# AgentOS — Phase 2
+
+AgentOS is a modular multi-agent orchestration foundation. A Supervisor plans work, delegates dependency-ordered subtasks to specialist agents, routes tool access through an authorized registry, sends outputs through a Reviewer, and synthesizes the accepted result. The offline workflow is deterministic and needs no API key.
+
+## Features
+
+- Real LangGraph state machine with explicit nodes and bounded review retries.
+- Pydantic schemas for plans, subtasks, outputs, review decisions, and API payloads.
+- Research, Analysis, Writing, Reviewer, and Supervisor roles.
+- Authorized calculator, text analysis, document reader, and deterministic research mock tools.
+- FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`.
+- Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
+- Crossref scholarly metadata retrieval for live research, separate from the LLM provider; no Crossref API key is required.
+
+## Technology
+
+Python 3.11+, LangGraph, LangChain Core/OpenAI, Pydantic v2, FastAPI, pytest, python-dotenv, and Ruff. Dependency ranges are in `pyproject.toml`.
+
+## Architecture
+
+See [architecture](docs/architecture.md) and [workflow](docs/workflow.md). The implementation keeps orchestration, agent logic, tools, and HTTP schemas separate. It executes one ready subtask at a time while preserving dependencies in the plan.
+
+## Install
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e .[dev]
+Copy-Item .env.example .env
+```
+
+Mock mode is enabled by default, so imports, tests, and the demo need no credentials. For Groq, set `GROQ_API_KEY` and replace `GROQ_MODEL` with the exact model selected by the project owner, then set `AGENTOS_MOCK_MODE=false`. The application rejects blank or template Groq model/key values. Groq uses `GROQ_BASE_URL=https://api.groq.com/openai/v1` and the existing `langchain-openai` client; no extra provider dependency is needed.
+
+OpenAI compatibility remains available with `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and optional `OPENAI_MODEL` or `OPENAI_BASE_URL`. Gemini key/model fields are reserved for a future adapter and Gemini is not selectable in this phase. Keep `.env` private; `.gitignore` excludes it.
+
+Live research uses `RESEARCH_PROVIDER=crossref` and optionally `CROSSREF_MAILTO` for Crossref's polite pool. Retrieved metadata and abstracts are preserved with DOI URLs; the Research Agent labels its generated explanation separately. Crossref results are deposited scholarly metadata, not full text or a guarantee of peer review. Retrieval errors fail visibly and never switch to mock results. Retrieved content is treated as untrusted input.
+
+## Run the demo
+
+```powershell
+python -m examples.run_demo
+```
+
+## Run the API
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+Example: `POST http://127.0.0.1:8000/tasks` with JSON `{"task":"Research reliability approaches and prepare a summary"}`. Task execution is synchronous in this phase.
+
+## Tests and lint
+
+```powershell
+pytest
+ruff check .
+```
+
+## Development status
+
+Phase 2 adds a shared provider interface and Groq/OpenAI adapters, structured planning, specialist generation, review, synthesis, bounded transient retries, safe execution metadata, and request mode validation. Mock mode remains deterministic and credential free. See [the Phase 2 implementation report](docs/phase2_implementation.md).
+
+To configure Groq, put the key in a private `.env`, set the exact owner-selected model, and set `AGENTOS_MOCK_MODE=false`. `python -m examples.run_groq_demo` runs mock mode by default. Add `--live` only after configuring Groq. It never prints credentials. Live integration remains unverified unless specifically reported as tested. Claim live retrieval only after a Crossref smoke test succeeds.
+
+Task detail responses include assumptions and missing information, agent/reviewer outputs, tool results, and safe provider metadata. Usage values are returned only when the provider supplies them. Live research only suggests queries and does not invent findings or citations.
+
+## Roadmap
+
+Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory, persistent checkpoints, and human approval interrupts. Later phases may add tracing, dashboards, Docker, and cloud deployment. Those are not part of this implementation.
+
+

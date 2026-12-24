@@ -1,0 +1,197 @@
+"""Shared LangChain adapter logic for OpenAI-compatible chat endpoints."""
+
+import logging
+import random
+import time
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from time import perf_counter
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
+from llm.base import LLMExecutionMetadata, LLMResult
+from llm.exceptions import LLMErrorCategory, LLMExecutionError
+
+SchemaT = TypeVar("SchemaT", bound=BaseModel)
+logger = logging.getLogger(__name__)
+
+
+def classify_provider_error(error: Exception) -> tuple[LLMErrorCategory, bool]:
+    """Classify SDK errors by safe type/status without retaining provider text."""
+    name = type(error).__name__.lower()
+    status = getattr(error, "status_code", None)
+    code = str(getattr(error, "code", "") or "").lower()
+    body = getattr(error, "body", None)
+    if isinstance(body, dict):
+        error_body = body.get("error")
+        if isinstance(error_body, dict):
+            code = str(error_body.get("code") or code).lower()
+    if code in {"context_length_exceeded", "token_limit_exceeded", "max_tokens_exceeded"}:
+        return LLMErrorCategory.TOKEN_LIMIT, False
+    if "authentication" in name or status in {401, 403}:
+        return LLMErrorCategory.AUTHENTICATION, False
+    if "notfound" in name or status == 404 or code in {"model_not_found", "model_decommissioned"}:
+        return LLMErrorCategory.INVALID_MODEL, False
+    if "ratelimit" in name or status == 429:
+        return LLMErrorCategory.RATE_LIMIT, True
+    if "timeout" in name or status == 408:
+        return LLMErrorCategory.TIMEOUT, True
+    if "connection" in name:
+        return LLMErrorCategory.CONNECTION, True
+    if isinstance(status, int) and status >= 500:
+        return LLMErrorCategory.PROVIDER, True
+    if "outputparser" in name or isinstance(error, (ValueError, TypeError)):
+        return LLMErrorCategory.MALFORMED_RESPONSE, False
+    if status == 422:
+        return LLMErrorCategory.MALFORMED_RESPONSE, False
+    return LLMErrorCategory.PROVIDER, False
+
+
+class LangChainCompatibleProvider:
+    """Adds schema parsing, bounded transient retries, usage extraction, and safe logs."""
+
+    def __init__(
+        self,
+        *,
+        provider_name: str,
+        model_name: str,
+        client: Any,
+        structured_output_method: str,
+        max_retries: int,
+        retry_base_seconds: float,
+        retry_max_seconds: float,
+    ) -> None:
+        self.provider_name = provider_name
+        self.model_name = model_name
+        self.client = client
+        self.structured_output_method = structured_output_method
+        self.max_retries = max_retries
+        self.retry_base_seconds = retry_base_seconds
+        self.retry_max_seconds = retry_max_seconds
+
+    def generate(
+        self,
+        messages: Sequence[Any],
+        *,
+        agent_name: str,
+        response_schema: type[SchemaT] | None = None,
+        mock_response: Any = None,
+    ) -> LLMResult:
+        del mock_response
+        started_at = datetime.now(UTC)
+        started = perf_counter()
+        retries = 0
+        while True:
+            try:
+                content, raw = self._invoke(messages, response_schema)
+                metadata = self._metadata(
+                    raw, agent_name, started_at, perf_counter() - started, retries, "success", None
+                )
+                logger.info(
+                    "LLM request completed",
+                    extra=self._log_fields(metadata),
+                )
+                return LLMResult(content=content, metadata=metadata)
+            except LLMExecutionError as exc:
+                category, retryable = exc.category, exc.retryable
+            except Exception as exc:
+                category, retryable = classify_provider_error(exc)
+
+            if retryable and retries < self.max_retries:
+                delay_ceiling = min(
+                    self.retry_max_seconds,
+                    self.retry_base_seconds * (2**retries),
+                )
+                delay = random.uniform(0, delay_ceiling)
+                logger.warning(
+                    "Transient LLM request failure; retrying",
+                    extra={
+                        "provider": self.provider_name,
+                        "model": self.model_name,
+                        "agent_name": agent_name,
+                        "retry_count": retries + 1,
+                        "error_category": category.value,
+                    },
+                )
+                retries += 1
+                time.sleep(delay)
+                continue
+
+            metadata = LLMExecutionMetadata(
+                provider=self.provider_name,
+                model=self.model_name,
+                agent_name=agent_name,
+                started_at=started_at,
+                duration_seconds=perf_counter() - started,
+                retry_count=retries,
+                status="error",
+                error_category=category.value,
+            )
+            logger.error("LLM request failed", extra=self._log_fields(metadata))
+            raise LLMExecutionError(category, retryable=retryable, metadata=metadata) from None
+
+    def _invoke(
+        self, messages: Sequence[Any], response_schema: type[SchemaT] | None
+    ) -> tuple[Any, Any]:
+        if response_schema is None:
+            raw = self.client.invoke(messages)
+            content = getattr(raw, "content", raw)
+            return content, raw
+
+        runnable = self.client.with_structured_output(
+            response_schema,
+            method=self.structured_output_method,
+            include_raw=True,
+        )
+        response = runnable.invoke(messages)
+        if not isinstance(response, dict) or response.get("parsed") is None:
+            raise LLMExecutionError(LLMErrorCategory.MALFORMED_RESPONSE)
+        return response["parsed"], response.get("raw")
+
+    def _metadata(
+        self,
+        raw: Any,
+        agent_name: str,
+        started_at: datetime,
+        duration_seconds: float,
+        retry_count: int,
+        status: str,
+        error_category: str | None,
+    ) -> LLMExecutionMetadata:
+        response_metadata = getattr(raw, "response_metadata", {}) or {}
+        usage = getattr(raw, "usage_metadata", None) or response_metadata.get("token_usage") or {}
+        return LLMExecutionMetadata(
+            provider=self.provider_name,
+            model=self.model_name,
+            agent_name=agent_name,
+            request_id=(
+                response_metadata.get("request_id")
+                or response_metadata.get("id")
+                or getattr(raw, "id", None)
+            ),
+            started_at=started_at,
+            duration_seconds=duration_seconds,
+            input_tokens=usage.get("input_tokens", usage.get("prompt_tokens")),
+            output_tokens=usage.get("output_tokens", usage.get("completion_tokens")),
+            total_tokens=usage.get("total_tokens"),
+            retry_count=retry_count,
+            status=status,
+            error_category=error_category,
+        )
+
+    @staticmethod
+    def _log_fields(metadata: LLMExecutionMetadata) -> dict[str, Any]:
+        return {
+            "provider": metadata.provider,
+            "model": metadata.model,
+            "agent_name": metadata.agent_name,
+            "request_id": metadata.request_id,
+            "duration_seconds": metadata.duration_seconds,
+            "input_tokens": metadata.input_tokens,
+            "output_tokens": metadata.output_tokens,
+            "total_tokens": metadata.total_tokens,
+            "retry_count": metadata.retry_count,
+            "status": metadata.status,
+            "error_category": metadata.error_category,
+        }

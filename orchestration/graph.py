@@ -1,0 +1,403 @@
+"""LangGraph workflow nodes, routing, and synchronous runtime facade."""
+
+import logging
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import END, START, StateGraph
+
+from agents.base_agent import AgentExecutionError
+from agents.supervisor import SupervisorAgent
+from llm.base import LLMProvider
+from llm.exceptions import LLMExecutionError
+from llm.factory import create_llm_provider
+from orchestration.retry import retries_exhausted
+from orchestration.routing import next_ready_task
+from orchestration.state import (
+    ExecutionPlan,
+    ReviewerDecision,
+    TaskStatus,
+    WorkflowState,
+    new_workflow_state,
+)
+from tools.registry import ToolRegistry
+
+logger = logging.getLogger(__name__)
+
+
+class WorkflowRuntime:
+    """Invokes the compiled graph and retains task snapshots for the basic API."""
+
+    def __init__(self, graph: Any, settings: Any) -> None:
+        self.graph = graph
+        self.settings = settings
+        self.tasks: dict[str, WorkflowState] = {}
+
+    def run(self, request: str, task_id: str | None = None) -> WorkflowState:
+        state = new_workflow_state(request, task_id)
+        config = {"configurable": {"thread_id": state["task_id"]}}
+        self.tasks[state["task_id"]] = state
+        result = self.graph.invoke(state, config=config)
+        self.tasks[state["task_id"]] = result
+        return result
+
+    def get_task(self, task_id: str) -> WorkflowState | None:
+        return self.tasks.get(task_id)
+
+
+def build_workflow(
+    settings: Any,
+    registry: ToolRegistry,
+    checkpointer: BaseCheckpointSaver[Any] | None = None,
+    llm_provider: LLMProvider | None = None,
+) -> WorkflowRuntime:
+    """Build the actual LangGraph StateGraph; checkpoints can be injected later."""
+    llm = llm_provider or create_llm_provider(settings)
+    supervisor = SupervisorAgent(settings, registry, llm)
+    builder = StateGraph(WorkflowState)
+
+    def plan_node(state: WorkflowState) -> dict[str, Any]:
+        try:
+            plan, llm_metadata = supervisor.plan_with_metadata(state["user_request"])
+            return {
+                "plan": plan,
+                "subtasks": plan.subtasks,
+                "status": "planned",
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([llm_metadata] if llm_metadata else []),
+                ],
+                "metadata": {**state.get("metadata", {}), "plan_validated": False},
+            }
+        except Exception as exc:  # Keep failures in shared state for bounded routing.
+            provider_metadata = getattr(exc, "metadata", None)
+            logger.error(
+                "Planning failed",
+                extra={
+                    "task_id": state.get("task_id"),
+                    "error_category": getattr(exc, "category", None),
+                },
+            )
+            return {
+                "status": "failed",
+                "error": getattr(exc, "safe_message", "Task planning failed."),
+                "error_category": getattr(getattr(exc, "category", None), "value", None),
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([provider_metadata] if provider_metadata else []),
+                ],
+            }
+
+    def validate_plan_node(state: WorkflowState) -> dict[str, Any]:
+        if state.get("status") == "failed":
+            return {}
+        try:
+            plan = ExecutionPlan.model_validate(state.get("plan"))
+            known_ids = {task.task_id for task in plan.subtasks}
+            if not known_ids:
+                raise ValueError("Execution plan is empty")
+            if next_ready_task(plan.subtasks) is None:
+                raise ValueError("Execution plan has no runnable task")
+            return {
+                "plan": plan,
+                "subtasks": plan.subtasks,
+                "status": "validated",
+                "metadata": {**state.get("metadata", {}), "plan_validated": True},
+            }
+        except Exception:
+            logger.error(
+                "Plan validation failed",
+                extra={"task_id": state.get("task_id"), "error_category": "malformed_response"},
+            )
+            return {
+                "status": "failed",
+                "error": "The generated execution plan failed validation.",
+                "error_category": "malformed_response",
+            }
+
+    def dispatch_node(state: WorkflowState) -> dict[str, Any]:
+        task = next_ready_task(state.get("subtasks", []))
+        if task is None:
+            all_complete = bool(state.get("subtasks")) and all(
+                item.status == TaskStatus.COMPLETED for item in state.get("subtasks", [])
+            )
+            if all_complete:
+                return {"status": "ready_for_synthesis", "current_subtask_id": ""}
+            return {"status": "failed", "error": "No ready task; dependencies are unresolved."}
+        updated = [
+            item.model_copy(update={"status": TaskStatus.RUNNING})
+            if item.task_id == task.task_id
+            else item
+            for item in state["subtasks"]
+        ]
+        return {
+            "subtasks": updated,
+            "current_subtask_id": task.task_id,
+            "current_agent": task.assigned_specialist.value,
+            "status": "executing",
+        }
+
+    def specialist_node(state: WorkflowState) -> dict[str, Any]:
+        tool_history_start = len(supervisor.registry.history)
+        try:
+            task = next(
+                (
+                    item
+                    for item in state.get("subtasks", [])
+                    if item.task_id == state.get("current_subtask_id")
+                ),
+                None,
+            )
+            if task is None:
+                raise ValueError("Current subtask does not exist")
+            output = supervisor.delegate(
+                task.assigned_specialist,
+                {
+                    "subtask": task,
+                    "prior_outputs": [
+                        item
+                        for item in state.get("agent_outputs", [])
+                        if item.task_id != task.task_id
+                    ],
+                    "revision_feedback": (
+                        state.get("reviewer_feedback", [])[-1].feedback
+                        if task.retry_count and state.get("reviewer_feedback")
+                        else ""
+                    ),
+                    "revision": task.retry_count,
+                },
+            )
+            outputs = [
+                item for item in state.get("agent_outputs", []) if item.task_id != output.task_id
+            ] + [output]
+            new_tool_results = supervisor.registry.history[tool_history_start:]
+            llm_metadata = output.llm_metadata
+            return {
+                "agent_outputs": outputs,
+                "tool_results": [
+                    *state.get("tool_results", []),
+                    *(item.model_dump(mode="json") for item in new_tool_results),
+                ],
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([llm_metadata] if llm_metadata else []),
+                ],
+                "status": "awaiting_review",
+                "error": None,
+                "error_category": None,
+            }
+        except Exception as exc:
+            llm_metadata = getattr(exc, "llm_metadata", None)
+            error_category = getattr(exc, "category", None)
+            logger.error(
+                "Specialist execution failed",
+                extra={"task_id": state.get("task_id"), "error_category": error_category},
+            )
+            new_tool_results = supervisor.registry.history[tool_history_start:]
+            return {
+                "tool_results": [
+                    *state.get("tool_results", []),
+                    *(item.model_dump(mode="json") for item in new_tool_results),
+                ],
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([llm_metadata] if llm_metadata else []),
+                ],
+                "status": "failed",
+                "error": (
+                    exc.safe_message
+                    if isinstance(exc, LLMExecutionError)
+                    else str(exc)
+                    if isinstance(exc, AgentExecutionError)
+                    else "Specialist execution failed."
+                ),
+                "error_category": error_category,
+            }
+
+    def reviewer_node(state: WorkflowState) -> dict[str, Any]:
+        try:
+            task = next(
+                item for item in state["subtasks"] if item.task_id == state["current_subtask_id"]
+            )
+            output = next(item for item in state["agent_outputs"] if item.task_id == task.task_id)
+            feedback = supervisor.reviewer.review(task, output, state["user_request"])
+            reviews = [*state.get("reviewer_feedback", []), feedback]
+            metadata = {**state.get("metadata", {}), "review_decision": feedback.decision.value}
+            if feedback.decision == ReviewerDecision.APPROVED:
+                subtasks = [
+                    item.model_copy(update={"status": TaskStatus.COMPLETED})
+                    if item.task_id == task.task_id
+                    else item
+                    for item in state["subtasks"]
+                ]
+                return {
+                    "subtasks": subtasks,
+                    "reviewer_feedback": reviews,
+                    "llm_executions": [
+                        *state.get("llm_executions", []),
+                        *([feedback.llm_metadata] if feedback.llm_metadata else []),
+                    ],
+                    "metadata": metadata,
+                    "status": "review_approved",
+                    "error": None,
+                    "error_category": None,
+                }
+            if feedback.decision == ReviewerDecision.REVISION_REQUIRED and not retries_exhausted(
+                task.retry_count, settings.max_retries
+            ):
+                subtasks = [
+                    item.model_copy(
+                        update={"status": TaskStatus.PENDING, "retry_count": item.retry_count + 1}
+                    )
+                    if item.task_id == task.task_id
+                    else item
+                    for item in state["subtasks"]
+                ]
+                return {
+                    "subtasks": subtasks,
+                    "reviewer_feedback": reviews,
+                    "llm_executions": [
+                        *state.get("llm_executions", []),
+                        *([feedback.llm_metadata] if feedback.llm_metadata else []),
+                    ],
+                    "retry_count": state.get("retry_count", 0) + 1,
+                    "revision_target": task.task_id,
+                    "metadata": metadata,
+                    "status": "revision_required",
+                    "error": None,
+                    "error_category": None,
+                }
+            return {
+                "reviewer_feedback": reviews,
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([feedback.llm_metadata] if feedback.llm_metadata else []),
+                ],
+                "metadata": metadata,
+                "status": "failed",
+                "error": (
+                    "Reviewer retries exhausted"
+                    if feedback.decision == ReviewerDecision.REVISION_REQUIRED
+                    else "Reviewer rejected the specialist output."
+                ),
+            }
+        except Exception as exc:
+            llm_metadata = getattr(exc, "metadata", None)
+            error_category = getattr(getattr(exc, "category", None), "value", None)
+            logger.error(
+                "Reviewer evaluation failed",
+                extra={"task_id": state.get("task_id"), "error_category": error_category},
+            )
+            return {
+                "status": "failed",
+                "error": getattr(exc, "safe_message", "Reviewer evaluation failed."),
+                "error_category": error_category,
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([llm_metadata] if llm_metadata else []),
+                ],
+            }
+
+    def failure_node(state: WorkflowState) -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "final_response": "",
+            "error": state.get("error") or "Workflow failed",
+            "error_category": state.get("error_category"),
+        }
+
+    def synthesis_node(state: WorkflowState) -> dict[str, Any]:
+        try:
+            final, llm_metadata = supervisor.synthesize_with_metadata(
+                state.get("agent_outputs", []), state["user_request"]
+            )
+            return {
+                "final_response": final,
+                "status": "completed",
+                "error": None,
+                "llm_executions": [*state.get("llm_executions", []), llm_metadata],
+            }
+        except Exception as exc:
+            llm_metadata = getattr(exc, "metadata", None)
+            error_category = getattr(getattr(exc, "category", None), "value", None)
+            logger.error(
+                "Synthesis failed",
+                extra={"task_id": state.get("task_id"), "error_category": error_category},
+            )
+            return {
+                "status": "failed",
+                "error": getattr(exc, "safe_message", "Response synthesis failed."),
+                "error_category": error_category,
+                "llm_executions": [
+                    *state.get("llm_executions", []),
+                    *([llm_metadata] if llm_metadata else []),
+                ],
+            }
+
+    builder.add_node("supervisor_planning", plan_node)
+    builder.add_node("plan_validation", validate_plan_node)
+    builder.add_node("specialist_execution", specialist_node)
+    builder.add_node("reviewer_evaluation", reviewer_node)
+    builder.add_node("bounded_failure", failure_node)
+    builder.add_node("supervisor_synthesis", synthesis_node)
+    builder.add_node("task_dispatch", dispatch_node)
+    builder.add_edge(START, "supervisor_planning")
+    builder.add_edge("supervisor_planning", "plan_validation")
+
+    def route_plan(state: WorkflowState) -> str:
+        return "bounded_failure" if state.get("status") == "failed" else "task_dispatch"
+
+    builder.add_conditional_edges(
+        "plan_validation",
+        route_plan,
+        {"bounded_failure": "bounded_failure", "task_dispatch": "task_dispatch"},
+    )
+
+    def route_dispatch(state: WorkflowState) -> str:
+        if state.get("status") == "failed":
+            return "bounded_failure"
+        if state.get("status") == "ready_for_synthesis":
+            return "supervisor_synthesis"
+        return "specialist_execution"
+
+    builder.add_conditional_edges(
+        "task_dispatch",
+        route_dispatch,
+        {
+            "bounded_failure": "bounded_failure",
+            "supervisor_synthesis": "supervisor_synthesis",
+            "specialist_execution": "specialist_execution",
+        },
+    )
+    builder.add_conditional_edges(
+        "specialist_execution",
+        lambda state: (
+            "bounded_failure" if state.get("status") == "failed" else "reviewer_evaluation"
+        ),
+        {"bounded_failure": "bounded_failure", "reviewer_evaluation": "reviewer_evaluation"},
+    )
+
+    def route_review(state: WorkflowState) -> str:
+        if state.get("status") == "failed":
+            return "bounded_failure"
+        if state.get("status") == "revision_required":
+            return "specialist_execution"
+        return "task_dispatch"
+
+    builder.add_conditional_edges(
+        "reviewer_evaluation",
+        route_review,
+        {
+            "bounded_failure": "bounded_failure",
+            "specialist_execution": "specialist_execution",
+            "task_dispatch": "task_dispatch",
+        },
+    )
+    builder.add_edge("bounded_failure", END)
+    builder.add_conditional_edges(
+        "supervisor_synthesis",
+        lambda state: "bounded_failure" if state.get("status") == "failed" else END,
+        {"bounded_failure": "bounded_failure", END: END},
+    )
+    graph = builder.compile(checkpointer=checkpointer)
+    return WorkflowRuntime(graph, settings)
