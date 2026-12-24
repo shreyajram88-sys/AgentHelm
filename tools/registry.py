@@ -1,5 +1,8 @@
 """Central authorized tool registry with validated inputs and outputs."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from tools.base import BaseTool, ToolExecutionError, ToolResult
@@ -7,6 +10,9 @@ from tools.calculator import CalculatorTool
 from tools.document_reader import DocumentReaderTool
 from tools.research_mock import ResearchMockTool
 from tools.text_analysis import TextAnalysisTool
+
+# Context-local, so concurrent runs sharing one registry never see each other's calls.
+_captured: ContextVar[list[ToolResult[Any]] | None] = ContextVar("captured_tools", default=None)
 
 
 class ToolRegistry:
@@ -25,7 +31,19 @@ class ToolRegistry:
             raise ToolExecutionError(f"Unknown tool: {name}")
         result = tool.run(payload, agent_name)
         self._history.append(result)
+        captured = _captured.get()
+        if captured is not None:
+            captured.append(result)
         return result
+
+    @contextmanager
+    def capture(self, results: list[ToolResult[Any]]) -> Iterator[None]:
+        """Append only the calls made in the current execution context to ``results``."""
+        token = _captured.set(results)
+        try:
+            yield
+        finally:
+            _captured.reset(token)
 
     def available_for(self, agent_name: str) -> list[str]:
         return sorted(

@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
     max_retries: int = Field(default=2, ge=0, le=5)
+    max_plan_tasks: int = Field(default=6, ge=1, le=20)
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
 
     @model_validator(mode="after")

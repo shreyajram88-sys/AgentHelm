@@ -75,20 +75,20 @@ class CrossrefResearchProvider:
         if not title_text:
             return None
         authors = []
-        for author in item.get("author", []):
+        for author in item.get("author") or []:
             if isinstance(author, dict):
                 name = " ".join(
                     part for part in (author.get("given"), author.get("family")) if part
                 )
                 if name:
                     authors.append(name[:200])
-        date_parts = []
+        published = None
         for field in ("published-print", "published-online", "created"):
             date_value = item.get(field)
-            if isinstance(date_value, dict) and date_value.get("date-parts"):
-                date_parts = date_value["date-parts"]
+            date_parts = date_value.get("date-parts") if isinstance(date_value, dict) else None
+            if date_parts and date_parts[0] and date_parts[0][0] is not None:
+                published = "-".join(str(part) for part in date_parts[0])
                 break
-        published = "-".join(str(part) for part in date_parts[0]) if date_parts else None
         abstract = item.get("abstract")
         abstract_text = None
         if isinstance(abstract, str) and abstract.strip():

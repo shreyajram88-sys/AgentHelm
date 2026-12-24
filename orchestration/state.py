@@ -28,7 +28,9 @@ class ReviewerDecision(StrEnum):
     FAILED = "FAILED"
 
 
-class Subtask(BaseModel):
+class PlannedTask(BaseModel):
+    """Task fields the planning model may set; execution state is excluded on purpose."""
+
     task_id: str = Field(default_factory=lambda: str(uuid4()))
     description: str = Field(min_length=1)
     assigned_specialist: Specialist
@@ -36,16 +38,21 @@ class Subtask(BaseModel):
     expected_output: str = Field(min_length=1)
     assignment_reason: str = ""
     dependencies: list[str] = Field(default_factory=list)
-    status: TaskStatus = TaskStatus.PENDING
-    retry_count: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
-    def include_assignment_reason(self) -> "Subtask":
+    def include_assignment_reason(self) -> "PlannedTask":
         if not self.assignment_reason.strip():
             self.assignment_reason = (
                 f"Assigned to {self.assigned_specialist.value} for its specialist capability."
             )
         return self
+
+
+class Subtask(PlannedTask):
+    """A planned task plus the execution state owned by the workflow."""
+
+    status: TaskStatus = TaskStatus.PENDING
+    retry_count: int = Field(default=0, ge=0)
 
 
 class ExecutionPlan(BaseModel):

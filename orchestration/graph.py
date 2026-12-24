@@ -11,6 +11,7 @@ from agents.supervisor import SupervisorAgent
 from llm.base import LLMProvider
 from llm.exceptions import LLMExecutionError
 from llm.factory import create_llm_provider
+from orchestration.grounding import unsupported_dois
 from orchestration.retry import retries_exhausted
 from orchestration.routing import next_ready_task
 from orchestration.state import (
@@ -20,6 +21,7 @@ from orchestration.state import (
     WorkflowState,
     new_workflow_state,
 )
+from tools.base import ToolResult
 from tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -98,6 +100,12 @@ def build_workflow(
                 raise ValueError("Execution plan is empty")
             if next_ready_task(plan.subtasks) is None:
                 raise ValueError("Execution plan has no runnable task")
+            if len(plan.subtasks) > settings.max_plan_tasks:
+                return {
+                    "status": "failed",
+                    "error": f"The plan exceeds the limit of {settings.max_plan_tasks} subtasks.",
+                    "error_category": "plan_limit",
+                }
             return {
                 "plan": plan,
                 "subtasks": plan.subtasks,
@@ -138,7 +146,7 @@ def build_workflow(
         }
 
     def specialist_node(state: WorkflowState) -> dict[str, Any]:
-        tool_history_start = len(supervisor.registry.history)
+        new_tool_results: list[ToolResult[Any]] = []
         try:
             task = next(
                 (
@@ -150,27 +158,27 @@ def build_workflow(
             )
             if task is None:
                 raise ValueError("Current subtask does not exist")
-            output = supervisor.delegate(
-                task.assigned_specialist,
-                {
-                    "subtask": task,
-                    "prior_outputs": [
-                        item
-                        for item in state.get("agent_outputs", [])
-                        if item.task_id != task.task_id
-                    ],
-                    "revision_feedback": (
-                        state.get("reviewer_feedback", [])[-1].feedback
-                        if task.retry_count and state.get("reviewer_feedback")
-                        else ""
-                    ),
-                    "revision": task.retry_count,
-                },
-            )
+            with supervisor.registry.capture(new_tool_results):
+                output = supervisor.delegate(
+                    task.assigned_specialist,
+                    {
+                        "subtask": task,
+                        "prior_outputs": [
+                            item
+                            for item in state.get("agent_outputs", [])
+                            if item.task_id != task.task_id
+                        ],
+                        "revision_feedback": (
+                            state.get("reviewer_feedback", [])[-1].feedback
+                            if task.retry_count and state.get("reviewer_feedback")
+                            else ""
+                        ),
+                        "revision": task.retry_count,
+                    },
+                )
             outputs = [
                 item for item in state.get("agent_outputs", []) if item.task_id != output.task_id
             ] + [output]
-            new_tool_results = supervisor.registry.history[tool_history_start:]
             llm_metadata = output.llm_metadata
             return {
                 "agent_outputs": outputs,
@@ -193,7 +201,6 @@ def build_workflow(
                 "Specialist execution failed",
                 extra={"task_id": state.get("task_id"), "error_category": error_category},
             )
-            new_tool_results = supervisor.registry.history[tool_history_start:]
             return {
                 "tool_results": [
                     *state.get("tool_results", []),
@@ -311,6 +318,21 @@ def build_workflow(
             final, llm_metadata = supervisor.synthesize_with_metadata(
                 state.get("agent_outputs", []), state["user_request"]
             )
+            sources = [s for item in state.get("agent_outputs", []) for s in item.sources]
+            if unsupported_dois(final, sources, state["user_request"]):
+                logger.error(
+                    "Final answer cited an unretrieved DOI",
+                    extra={
+                        "task_id": state.get("task_id"),
+                        "error_category": "ungrounded_citation",
+                    },
+                )
+                return {
+                    "status": "failed",
+                    "error": "The final answer cited a DOI that was not retrieved.",
+                    "error_category": "ungrounded_citation",
+                    "llm_executions": [*state.get("llm_executions", []), llm_metadata],
+                }
             return {
                 "final_response": final,
                 "status": "completed",

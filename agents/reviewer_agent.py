@@ -1,6 +1,7 @@
 """Structured reviewer that checks expected output and flags missing content."""
 
 import json
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -42,7 +43,7 @@ class ReviewerAgent:
         ReviewInput(subtask=subtask, output=output)
         content = output.content.strip()
         incomplete_reasons = []
-        if len(content) < 15 or "INCOMPLETE" in content.upper():
+        if len(content) < 15 or re.match(r"\W*INCOMPLETE\b", content):
             incomplete_reasons.append("Output is empty, too short, or explicitly incomplete")
         if (
             subtask.assigned_specialist.value == "research"
@@ -62,8 +63,8 @@ class ReviewerAgent:
             "mock" in content.lower() or output.sources
         ):
             incomplete_reasons.append("Research output needs source provenance or a mock label")
-        if subtask.assigned_specialist.value == "analysis" and not any(
-            word in content.lower() for word in ("comparison", "tradeoff", "advantage")
+        if subtask.assigned_specialist.value == "analysis" and not re.search(
+            r"comparison|trade\W?off|advantage", content, re.IGNORECASE
         ):
             incomplete_reasons.append("Analysis output needs a comparison or tradeoff")
         if subtask.assigned_specialist.value == "writing" and not any(
