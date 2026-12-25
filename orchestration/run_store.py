@@ -45,6 +45,10 @@ class RunStore:
         is_safe = re.fullmatch(r"[A-Za-z0-9_-]{1,64}", task_id)
         return self.directory / f"{task_id}.json" if is_safe else None
 
+    def recording_path(self, task_id: str) -> Path | None:
+        path = self._path(task_id)
+        return path and path.with_suffix(".recording.jsonl")
+
     def save(self, state: WorkflowState) -> None:
         """Save a snapshot; a run must not fail because its copy could not be written."""
         path = self._path(state["task_id"])

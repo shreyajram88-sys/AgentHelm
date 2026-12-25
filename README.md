@@ -56,6 +56,14 @@ Example: `POST http://127.0.0.1:8000/tasks` with JSON `{"task":"Research reliabi
 
 Live runs are saved in `runs/` after every step, including the request text, retrieved papers and drafts, but never API keys. If a run fails or the computer sleeps, `POST /tasks/{task_id}/resume` or `python -m examples.run_groq_demo --live --resume TASK_ID` continues it without repeating approved steps. Set `AGENTHELM_RUN_STORE_DIR=` to turn saving off; saved files can be deleted at any time.
 
+Each live run is also recorded next to its saved copy as `TASK_ID.recording.jsonl`. Replaying it runs the real workflow again on the recorded model and research replies, including any failures and resumes, with no key and no network:
+
+```powershell
+python -m examples.replay_run TASK_ID
+```
+
+A replay stops with an error, and never falls back to a live request, if a prompt, limit or step no longer matches the recording. Recordings keep replies and search terms but only fingerprints of the prompts.
+
 ## Tests and lint
 
 GitHub Actions runs these checks and the mock demo on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.

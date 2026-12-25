@@ -13,6 +13,7 @@ from llm.base import LLMProvider
 from llm.exceptions import LLMExecutionError
 from llm.factory import create_llm_provider
 from orchestration.grounding import citation_problem, with_references
+from orchestration.recording import Recorder, RecordingLLM, active_recorder
 from orchestration.retry import retries_exhausted
 from orchestration.routing import next_ready_task
 from orchestration.run_store import RunStore
@@ -26,6 +27,7 @@ from orchestration.state import (
     WorkflowState,
     new_workflow_state,
 )
+from research.base import ResearchProvider
 from research.evidence import merge_records, selected_evidence
 from tools.base import ToolResult
 from tools.registry import ToolRegistry
@@ -56,7 +58,10 @@ class WorkflowRuntime:
     def run(self, request: str, task_id: str | None = None) -> WorkflowState:
         state = new_workflow_state(request, task_id)
         self._claim(state["task_id"])
-        return self._execute(state)
+        path = self.store.recording_path(state["task_id"]) if self.store else None
+        return self._execute(
+            state, Recorder.start(path, state["user_request"], self.settings) if path else None
+        )
 
     def resume(self, task_id: str) -> WorkflowState:
         """Continue a failed or interrupted run, keeping every approved step."""
@@ -88,7 +93,8 @@ class WorkflowRuntime:
         except BaseException:
             self._release(task_id)
             raise
-        return self._execute(state)
+        path = self.store.recording_path(task_id) if self.store else None
+        return self._execute(state, Recorder.resume(path) if path else None)
 
     def _claim(self, task_id: str) -> None:
         with self._lock:
@@ -100,10 +106,11 @@ class WorkflowRuntime:
         with self._lock:
             self._active.discard(task_id)
 
-    def _execute(self, state: WorkflowState) -> WorkflowState:
+    def _execute(self, state: WorkflowState, recorder: Recorder | None) -> WorkflowState:
         """Run a claimed task, keeping a snapshot after every step."""
         task_id = state["task_id"]
         config = {"configurable": {"thread_id": task_id}}
+        token = active_recorder.set(recorder)
         try:
             for snapshot in self.graph.stream(state, config=config, stream_mode="values"):
                 self.tasks[task_id] = snapshot
@@ -111,6 +118,7 @@ class WorkflowRuntime:
                     self.store.save(snapshot)
             return self.tasks[task_id]
         finally:
+            active_recorder.reset(token)
             self._release(task_id)
 
     def get_task(self, task_id: str) -> WorkflowState | None:
@@ -144,10 +152,11 @@ def build_workflow(
     registry: ToolRegistry,
     checkpointer: BaseCheckpointSaver[Any] | None = None,
     llm_provider: LLMProvider | None = None,
+    research_provider: ResearchProvider | None = None,
 ) -> WorkflowRuntime:
     """Build the actual LangGraph StateGraph; checkpoints can be injected later."""
-    llm = llm_provider or create_llm_provider(settings)
-    supervisor = SupervisorAgent(settings, registry, llm)
+    llm = RecordingLLM(llm_provider or create_llm_provider(settings))
+    supervisor = SupervisorAgent(settings, registry, llm, research_provider)
     builder = StateGraph(WorkflowState)
 
     def plan_node(state: WorkflowState) -> dict[str, Any]:

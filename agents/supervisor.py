@@ -16,8 +16,10 @@ from agents.reviewer_agent import ReviewerAgent
 from agents.writing_agent import WritingAgent
 from llm.base import LLMExecutionMetadata, LLMProvider
 from llm.factory import create_llm_provider
+from orchestration.recording import RecordingResearch
 from orchestration.state import AgentOutput, ExecutionPlan, Specialist
 from orchestration.task_decomposer import TaskDecomposer
+from research.base import ResearchProvider
 from research.factory import create_research_provider
 from tools.registry import ToolRegistry
 
@@ -27,14 +29,21 @@ class SupervisorAgent:
     description = "Plans work, delegates to specialists, and synthesizes approved results."
 
     def __init__(
-        self, settings: Any, registry: ToolRegistry, llm: LLMProvider | None = None
+        self,
+        settings: Any,
+        registry: ToolRegistry,
+        llm: LLMProvider | None = None,
+        research_provider: ResearchProvider | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         self.llm = llm or create_llm_provider(settings)
         self.decomposer = TaskDecomposer(settings, self.llm)
         self.reviewer = ReviewerAgent(settings, self.llm)
-        research_provider = None if settings.mock_mode else create_research_provider(settings)
+        if not settings.mock_mode:
+            research_provider = RecordingResearch(
+                research_provider or create_research_provider(settings)
+            )
         self.agents = {
             Specialist.RESEARCH: ResearchAgent(registry, settings, self.llm, research_provider),
             Specialist.ANALYSIS: AnalysisAgent(registry, settings, self.llm),

@@ -4,6 +4,7 @@ import argparse
 
 from app.config import Settings
 from app.logging_config import configure_logging
+from examples import allow_any_character
 from orchestration.graph import RunNotResumable, build_workflow
 from tools.registry import build_default_registry
 
@@ -24,6 +25,7 @@ def main() -> None:
     else:
         settings = Settings(mock_mode=True)
 
+    allow_any_character()
     configure_logging("INFO")
     runtime = build_workflow(settings, build_default_registry(settings))
     if args.resume:
