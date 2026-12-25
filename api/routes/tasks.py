@@ -22,6 +22,8 @@ _PROVIDER_ERROR_STATUS = {
     "research_retrieval": 502,
     "ungrounded_citation": 502,
     "uncited_answer": 502,
+    "unsupported_number": 502,
+    "request_limit": 503,
     "plan_limit": 502,
 }
 

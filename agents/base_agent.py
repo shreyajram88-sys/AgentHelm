@@ -1,5 +1,6 @@
 """Common agent execution, validation and error boundary."""
 
+import re
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -35,6 +36,15 @@ class AgentReply(BaseModel):
 
     content: str
     sources: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_plain_text(cls, text: str) -> "AgentReply":
+        """Accept an unformatted reply after a formatted one was rejected."""
+        try:
+            return cls.model_validate_json(text)
+        except ValidationError:
+            dois = re.findall(r"\b10\.\d{4,9}/[^\s\"<>\[\]|]+", text)
+            return cls(content=text, sources=[doi.rstrip(".,;:!?)*_'") for doi in dois])
 
 
 class AgentOutputSchema(AgentReply):

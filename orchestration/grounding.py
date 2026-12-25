@@ -9,6 +9,9 @@ from urllib.parse import unquote
 from research.evidence import select_records
 
 _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>\[\]]+", re.IGNORECASE)
+# Decimals and percentages, except inside names such as GPT-3.5.
+_NUMBER = re.compile(r"(?<![\w.,-])(\d+(?:[.,]\d+)*)(?=(\s*%)?)(?![\w-])")
+_HEADING_NUMBER = re.compile(r"^[\s#*]*\d+(?:\.\d+)+\b", re.MULTILINE)
 _DOI_URL = re.compile(r"^https?://(?:dx\.)?doi\.org/", re.IGNORECASE)
 
 
@@ -34,6 +37,24 @@ def unsupported_dois(text: str, sources: Iterable[str], user_request: str) -> li
     return _DOI.findall(remaining)
 
 
+def unsupported_numbers(text: str, papers: list[dict[str, Any]], user_request: str) -> list[str]:
+    """Return decimals and percentages in ``text`` that no abstract, title or the user gave.
+
+    A listed number may be a correct calculation; a passing one may still be misdescribed.
+    """
+    known = " ".join(
+        [user_request, *(f"{p.get('title') or ''} {p.get('abstract') or ''}" for p in papers)]
+    )
+    supported = {match[1] for match in _NUMBER.finditer(known)} | {"100"}
+    prose = _HEADING_NUMBER.sub(" ", _DOI.sub(" ", _plain(text)))
+    found = (match[1] for match in _NUMBER.finditer(prose) if "." in match[1] or match[2])
+    return list(dict.fromkeys(number for number in found if number not in supported))
+
+
+def numbers_message(numbers: list[str]) -> str:
+    return f"These numbers are not in any abstract; remove or correct them: {', '.join(numbers)}."
+
+
 def citation_problem(
     text: str, sources: Iterable[str], user_request: str, papers: list[dict[str, Any]]
 ) -> tuple[str, str] | None:
@@ -42,6 +63,8 @@ def citation_problem(
         return "ungrounded_citation", "The final answer cited a DOI that was not retrieved."
     if papers and not _DOI.search(_plain(text)):
         return "uncited_answer", "The final answer did not cite any of the retrieved papers."
+    if papers and (numbers := unsupported_numbers(text, papers, user_request)):
+        return "unsupported_number", numbers_message(numbers)
     return None
 
 

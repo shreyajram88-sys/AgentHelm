@@ -24,6 +24,10 @@ SHORTER_REPLY_NOTE = (
     "Your previous reply was cut off or did not match the required format. Reply again, much "
     "shorter: at most 400 words in total, keeping only the most important points."
 )
+PLAIN_REPLY_NOTE = (
+    "Your previous reply did not match the required JSON format. Reply again as plain text, not "
+    "JSON, giving only the content itself in at most 600 words."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -139,13 +143,18 @@ class LangChainCompatibleProvider:
         waited = 0.0
         shorter_retries = 0
         attempt_messages = messages
+        # Replies that define a plain-text form can be retried without the format that failed.
+        from_plain_text = getattr(response_schema, "from_plain_text", None)
+        attempt_schema = response_schema
         while True:
             requested_wait = None
             try:
                 self._check_prompt_size(messages)
                 prompt_tokens = _estimated_tokens(attempt_messages)
                 waited += self._pace(prompt_tokens, agent_name, waited)
-                content, raw = self._invoke(attempt_messages, response_schema)
+                content, raw = self._invoke(attempt_messages, attempt_schema)
+                if attempt_schema is not response_schema:
+                    content = from_plain_text(content)
                 metadata = self._metadata(
                     raw,
                     agent_name,
@@ -204,7 +213,7 @@ class LangChainCompatibleProvider:
                 and self.max_retries > 0
             ):
                 logger.warning(
-                    "LLM reply was unusable; asking once for a shorter one",
+                    "LLM reply was unusable; asking once more",
                     extra={
                         "provider": self.provider_name,
                         "model": self.model_name,
@@ -214,7 +223,10 @@ class LangChainCompatibleProvider:
                     },
                 )
                 shorter_retries = 1
-                attempt_messages = [*messages, ("system", SHORTER_REPLY_NOTE)]
+                note = SHORTER_REPLY_NOTE
+                if from_plain_text and details["provider_code"] == "json_validate_failed":
+                    attempt_schema, note = None, PLAIN_REPLY_NOTE
+                attempt_messages = [*messages, ("system", note)]
                 continue
 
             if retryable and retries < self.max_retries:

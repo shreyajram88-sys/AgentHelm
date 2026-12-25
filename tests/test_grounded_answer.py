@@ -149,7 +149,7 @@ def test_final_answer_is_not_retried_when_retries_are_off(run_live):
 
 
 def test_answer_without_any_research_needs_no_citation(run_live):
-    result, _ = run(run_live, "Hello.", plan=[planned("w1", "writing")])
+    result, _ = run(run_live, "Hello.", plan=[planned("w1", "writing"), planned("w2", "writing")])
     assert result["final_response"] == "Hello."
 
 

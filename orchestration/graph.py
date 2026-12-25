@@ -159,6 +159,13 @@ def build_workflow(
             if all_complete:
                 return {"status": "ready_for_synthesis", "current_subtask_id": ""}
             return {"status": "failed", "error": "No ready task; dependencies are unresolved."}
+        requests = sum(1 + call.retry_count for call in state.get("llm_executions", []))
+        if requests >= settings.max_llm_requests_per_run and not settings.mock_mode:
+            return {
+                "status": "failed",
+                "error": f"The run stopped after {requests} model requests to protect the limit.",
+                "error_category": "request_limit",
+            }
         updated = [
             item.model_copy(update={"status": TaskStatus.RUNNING})
             if item.task_id == task.task_id
@@ -367,6 +374,21 @@ def build_workflow(
             papers = _papers_from(outputs, {item.task_id for item in outputs})
             sources = [source for item in outputs for source in item.sources]
             superseded = frozenset(name for task in subtasks for name in task.dependencies)
+            finished = [item for item in outputs if item.task_id not in superseded]
+            if (
+                not settings.mock_mode
+                and len(finished) == 1
+                and finished[0].agent_name == Specialist.WRITING.value
+                and not citation_problem(
+                    finished[0].content, sources, state["user_request"], papers
+                )
+            ):
+                # Already reviewed; a rewrite would not be, and would cost another request.
+                return {
+                    "final_response": with_references(finished[0].content, papers),
+                    "status": "completed",
+                    "error": None,
+                }
             correction = ""
             for _ in range(1 + min(1, settings.max_retries)):
                 final, llm_metadata = supervisor.synthesize_with_metadata(

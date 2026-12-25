@@ -10,7 +10,8 @@ class WritingAgent(BaseAgent):
     description = "Produces a structured report while retaining provenance and caveats."
     system_instructions = (
         "Preserve key findings, source references, and limitations. "
-        "Cite each paper by its DOI in parentheses."
+        "In content, write a paper's DOI in parentheses after each claim about it; "
+        "listing it in sources is not enough."
     )
     authorized_tools = ("document_reader", "text_analysis")
 

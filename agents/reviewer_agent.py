@@ -15,6 +15,7 @@ from agents.prompting import (
     subtask_view,
 )
 from llm.base import LLMProvider
+from orchestration.grounding import numbers_message, unsupported_numbers
 from orchestration.state import AgentOutput, ReviewerDecision, ReviewFeedback, Subtask
 
 
@@ -84,6 +85,9 @@ class ReviewerAgent:
             marker in content.lower() for marker in ("#", "report", "summary")
         ):
             incomplete_reasons.append("Writing output needs a report structure or title")
+        if subtask.assigned_specialist.value == "writing" and evidence:
+            if numbers := unsupported_numbers(content, evidence, original_request):
+                incomplete_reasons.append(numbers_message(numbers))
         if incomplete_reasons:
             return ReviewFeedback(
                 decision=ReviewerDecision.REVISION_REQUIRED,
