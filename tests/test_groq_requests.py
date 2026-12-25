@@ -56,6 +56,9 @@ class FakeGroq:
         self.rate_limits = 0
         self.finish_reason = "stop"
         self.invalid_replies = 0
+        self.faults = []  # One per request: "slow", "drop", "garbage" or an error status.
+        self.arrived = threading.Event()  # Set when a request turns slow.
+        self.release = threading.Event()  # Lets slow requests finish.
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -65,6 +68,17 @@ class FakeGroq:
             def do_POST(self):
                 size = int(self.headers["content-length"])
                 fake.requests.append(json.loads(self.rfile.read(size)))
+                fault = fake.faults.pop(0) if fake.faults else None
+                if fault == "slow":
+                    fake.arrived.set()
+                    fake.release.wait(10)
+                elif fault == "drop":
+                    self.close_connection = True
+                    return
+                elif fault == "garbage":
+                    return self.reply(200, "<html>Not what you asked for</html>")
+                elif fault:
+                    return self.reply(fault, {"error": {"code": "test_error"}})
                 if fake.rate_limits:
                     fake.rate_limits -= 1
                     self.reply(429, {"error": {"code": "rate_limit_exceeded"}}, "7")
@@ -81,8 +95,11 @@ class FakeGroq:
                 self.send_header("content-length", str(len(body)))
                 if retry_after:
                     self.send_header("retry-after", retry_after)
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.end_headers()
+                    self.wfile.write(body)
+                except ConnectionError:
+                    pass  # The client stopped waiting.
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 
@@ -111,6 +128,7 @@ def groq():
     thread = threading.Thread(target=fake.server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     yield fake
+    fake.release.set()
     fake.server.shutdown()
     fake.server.server_close()
 

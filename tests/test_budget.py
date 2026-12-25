@@ -1,6 +1,7 @@
 """A run never exceeds its limits, can be cancelled, and does not pay for repeated work."""
 
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +10,7 @@ from api.routes.tasks import get_runtime
 from app.main import app
 from llm.run_control import RunControl, RunStopped, active_control
 from orchestration.replay import replay_run
-from tests.test_groq_requests import groq, settings_for  # noqa: F401
+from tests.stubs import StubResearch
 from tests.test_rate_limit import Client, limited_provider, rate_limited
 from tests.test_replay import APPROVE, REVISE, offline, record, scripted  # noqa: F401
 from tests.test_resume import FULL_RUN
@@ -130,12 +131,13 @@ def cancelling_runtime(record, number):  # noqa: F811
     seen = []
 
     def generate(*args, **kwargs):
-        if len(model.calls) + 1 == number and not seen:
+        reply = original(*args, **kwargs)
+        if len(model.calls) == number and not seen:
             seen.extend(runtime.running())
             thread = threading.Thread(target=runtime.cancel, args=(seen[0],))
             thread.start()
             thread.join()
-        return original(*args, **kwargs)
+        return reply
 
     model.generate = generate
     runtime = record(model)
@@ -232,7 +234,7 @@ def test_a_draft_nobody_reviewed_does_not_count_as_sent_back(record):  # noqa: F
     assert runtime.resume(stopped["task_id"])["status"] == "completed"
 
 
-@pytest.mark.parametrize("number", range(1, 7))
+@pytest.mark.parametrize("number", range(1, 8))
 def test_a_run_can_be_cancelled_and_replayed_at_any_step(record, offline, tmp_path, number):  # noqa: F811
     runtime, model = cancelling_runtime(record, number)
     result = runtime.run("Investigate")
@@ -241,6 +243,61 @@ def test_a_run_can_be_cancelled_and_replayed_at_any_step(record, offline, tmp_pa
     assert replay_run(tmp_path, result["task_id"]) == result
 
 
-def test_cancelling_during_the_last_request_lets_the_finished_run_complete(record):  # noqa: F811
-    runtime, _ = cancelling_runtime(record, 7)
+def test_cancelling_just_before_publication_publishes_nothing(record, offline, tmp_path):  # noqa: F811
+    model = scripted()
+    runtime = record(model)
+    keep = runtime._keep
+
+    def cancel_after_last_approval(state):
+        if state["status"] == "review_approved" and len(model.calls) == len(FULL_RUN):
+            assert runtime.cancel(state["task_id"])
+        return keep(state)
+
+    runtime._keep = cancel_after_last_approval
+    result = runtime.run("Investigate")
+    assert (result["status"], result["final_response"]) == ("cancelled", "")
+    offline()
+    assert replay_run(tmp_path, result["task_id"]) == result
+    runtime._keep = keep
+    resumed = runtime.resume(result["task_id"])
+    assert resumed["status"] == "completed"
+    assert replay_run(tmp_path, result["task_id"]) == resumed
+
+
+def test_a_cancel_that_comes_too_late_is_refused(record):  # noqa: F811
+    runtime = record(scripted())
+    keep = runtime._keep
+    answers = []
+
+    def cancel_while_publishing(state):
+        if state["status"] == "completed":
+            answers.append(runtime.cancel(state["task_id"]))
+        return keep(state)
+
+    runtime._keep = cancel_while_publishing
     assert runtime.run("Investigate")["status"] == "completed"
+    assert answers and not any(answers)
+
+
+def test_cancelling_does_not_wait_for_a_slow_search(record):  # noqa: F811
+    searching, release = threading.Event(), threading.Event()
+
+    class SlowResearch(StubResearch):
+        def search(self, *args, **kwargs):
+            searching.set()
+            release.wait(10)
+            return super().search(*args, **kwargs)
+
+    runtime = record(scripted(), research=SlowResearch(), tool_timeout_seconds=20)
+
+    def cancel():
+        searching.wait(5)
+        runtime.cancel(runtime.running()[0])
+
+    threading.Thread(target=cancel).start()
+    started = time.monotonic()
+    try:
+        assert runtime.run("Investigate")["status"] == "cancelled"
+        assert time.monotonic() - started < 5
+    finally:
+        release.set()

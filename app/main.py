@@ -1,20 +1,33 @@
 """FastAPI entry point for the AgentHelm orchestration API."""
 
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI
 
 from api.routes.tasks import router as tasks_router
 from app.config import get_settings
 from app.logging_config import configure_logging
+from app.security import MISSING_KEY, require_access_key
 
 settings = get_settings()
 configure_logging(settings.log_level)
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if not settings.mock_mode and settings.access_key is None:
+        raise RuntimeError(MISSING_KEY)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AgentHelm",
     version="0.1.0",
     description="Phase 1 multi-agent orchestration API",
 )
-app.include_router(tasks_router)
+app.include_router(tasks_router, dependencies=[Depends(require_access_key)])
 
 
 @app.get("/health")

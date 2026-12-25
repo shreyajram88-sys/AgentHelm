@@ -131,13 +131,17 @@ class RecordingLLM:
                 control.check()
                 before = control.requests
             metadata = None
-            try:
-                result = self.provider.generate(
+
+            def ask() -> LLMResult:
+                return self.provider.generate(
                     messages,
                     agent_name=agent_name,
                     response_schema=response_schema,
                     mock_response=mock_response,
                 )
+
+            try:
+                result = control.call(ask) if control else ask()
                 metadata = result.metadata
                 return result
             except LLMExecutionError as exc:
@@ -184,18 +188,20 @@ class RecordingResearch:
         return self.provider.name
 
     def search(self, query: str, *, limit: int = RESULTS_PER_SEARCH) -> list[dict[str, Any]]:
-        if control := active_control.get():
-            control.check()
+        def search() -> list[dict[str, Any]]:
+            return self.provider.search(query, limit=limit)
+
+        control = active_control.get()
         recorder = active_recorder.get()
         if recorder is None:
-            return self.provider.search(query, limit=limit)
+            return control.call(search) if control else search()
         entry = {
             "kind": "research",
             "query": query,
             "fingerprint": research_fingerprint(query, limit),
         }
         try:
-            records = self.provider.search(query, limit=limit)
+            records = control.call(search) if control else search()
         except ResearchRetrievalError as exc:
             recorder.add({**entry, "provider": self.name, "error": str(exc)})
             raise

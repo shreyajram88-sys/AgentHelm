@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr, model_validator
+from pydantic import AliasChoices, AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     max_llm_requests_per_run: int = Field(default=40, ge=0)
     max_run_tokens: int = Field(default=60_000, ge=0)
     max_run_seconds: float = Field(default=900, ge=0)
+    # Live runs the server may start or resume per hour; 0 turns the limit off.
+    max_live_runs_per_hour: int = Field(default=6, ge=0)
+    # Callers send this as X-API-Key. Live mode will not serve requests without one.
+    access_key: SecretStr | None = None
     # Hold every finished answer until a person approves, edits or rejects it.
     require_approval: bool = False
     # Live runs are saved here after every step so they can be resumed; empty turns it off.
@@ -131,6 +135,14 @@ class Settings(BaseSettings):
             ),
             file_secret_settings,
         )
+
+    @field_validator("access_key")
+    @classmethod
+    def access_key_is_hard_to_guess(cls, value: SecretStr | None) -> SecretStr | None:
+        key = value.get_secret_value().strip() if value else ""
+        if key and len(key) < 16:
+            raise ValueError("AGENTHELM_ACCESS_KEY must have at least 16 characters")
+        return SecretStr(key) if key else None
 
     @model_validator(mode="after")
     def require_key_outside_mock(self) -> "Settings":

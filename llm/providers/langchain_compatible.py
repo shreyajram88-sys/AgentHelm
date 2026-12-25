@@ -21,6 +21,8 @@ SchemaT = TypeVar("SchemaT", bound=BaseModel)
 CHARS_PER_TOKEN = 4  # Rough estimate; avoids downloading a model-specific tokenizer.
 # The model ran out of room or broke the reply format; the same request may well work if shorter.
 UNUSABLE_REPLY_CODES = {"json_validate_failed", "finish_length"}
+# The model probably did the work, so its unreported tokens are estimated.
+PAID_FAILURES = {LLMErrorCategory.MALFORMED_RESPONSE, LLMErrorCategory.TIMEOUT}
 SHORTER_REPLY_NOTE = (
     "Your previous reply was cut off or did not match the required format. Reply again, much "
     "shorter: at most 400 words in total, keeping only the most important points."
@@ -71,7 +73,7 @@ def classify_provider_error(error: Exception) -> tuple[LLMErrorCategory, bool]:
         return LLMErrorCategory.PROVIDER, True
     if "lengthfinishreason" in name:
         return LLMErrorCategory.MALFORMED_RESPONSE, False
-    if "outputparser" in name or isinstance(error, (ValueError, TypeError)):
+    if "outputparser" in name or isinstance(error, (ValueError, TypeError, AttributeError)):
         return LLMErrorCategory.MALFORMED_RESPONSE, False
     if status == 422:
         return LLMErrorCategory.MALFORMED_RESPONSE, False
@@ -123,6 +125,7 @@ class LangChainCompatibleProvider:
         max_prompt_tokens: int | None = None,
         rate_limit_max_wait_seconds: float = 0,
         tokens_per_minute: int = 0,
+        max_reply_tokens: int = 0,
     ) -> None:
         self.provider_name = provider_name
         self.model_name = model_name
@@ -133,6 +136,7 @@ class LangChainCompatibleProvider:
         self.retry_max_seconds = retry_max_seconds
         self.max_prompt_tokens = max_prompt_tokens
         self.rate_limit_max_wait_seconds = rate_limit_max_wait_seconds
+        self.max_reply_tokens = max_reply_tokens
         self.budget = TokenBudget(tokens_per_minute) if tokens_per_minute else None
 
     def generate(
@@ -154,14 +158,19 @@ class LangChainCompatibleProvider:
         # Replies that define a plain-text form can be retried without the format that failed.
         from_plain_text = getattr(response_schema, "from_plain_text", None)
         attempt_schema = response_schema
+        control = active_control.get()
         while True:
             requested_wait = None
             try:
                 self._check_prompt_size(messages)
                 prompt_tokens = _estimated_tokens(attempt_messages)
+                # Set aside the longest possible reply, so no reply can pass the run's limit.
+                reserved = prompt_tokens + self.max_reply_tokens
+                if control:
+                    control.check(upcoming_tokens=reserved)
                 waited += self._pace(prompt_tokens, agent_name, waited)
-                if control := active_control.get():
-                    control.begin_request()
+                if control:
+                    control.begin_request(reserved)
                 content, raw = self._invoke(attempt_messages, attempt_schema)
                 if attempt_schema is not response_schema:
                     content = from_plain_text(content)
@@ -175,6 +184,8 @@ class LangChainCompatibleProvider:
                     None,
                 )
                 metadata.rate_limit_wait_seconds = waited
+                if control and metadata.total_tokens is None:
+                    control.tokens += prompt_tokens + ASSUMED_REPLY_TOKENS
                 if self.budget:
                     self.budget.spend(metadata.total_tokens or prompt_tokens + ASSUMED_REPLY_TOKENS)
                 logger.info(
@@ -190,6 +201,11 @@ class LangChainCompatibleProvider:
                 details = safe_error_details(exc)
                 if category == LLMErrorCategory.RATE_LIMIT:
                     requested_wait = requested_wait_seconds(exc)
+
+            if control and details["provider_code"] == "finish_length":
+                control.tokens += prompt_tokens + (self.max_reply_tokens or ASSUMED_REPLY_TOKENS)
+            elif control and category in PAID_FAILURES:
+                control.tokens += prompt_tokens + ASSUMED_REPLY_TOKENS
 
             if self.budget and requested_wait is not None:
                 self.budget.refused(prompt_tokens, requested_wait)

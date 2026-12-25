@@ -115,6 +115,12 @@ class _Player:
         remaining = self.entries[self.position :]
         return bool(remaining) and remaining[0]["kind"] == kind
 
+    def stop_if_recorded(self) -> None:
+        if self.next_is("stop"):
+            stop = self.entries[self.position]
+            self.position += 1
+            raise RunStopped(stop["status"], stop["category"], stop["message"])
+
     def skip_to(self, kind: str) -> None:
         """Pass over entries the changed code no longer wants before the next ``kind``, if any."""
         for index in range(self.position, len(self.entries)):
@@ -130,10 +136,7 @@ class _Player:
         """Return the reply to use, or None if a live provider must be asked."""
         if self.next_is("resume"):
             raise _Interrupted
-        if self.next_is("stop"):
-            stop = self.entries[self.position]
-            self.position += 1
-            raise RunStopped(stop["status"], stop["category"], stop["message"])
+        self.stop_if_recorded()
         if not self.exact:
             index = self._next_for(label, fingerprint if self.live else None)
             if index is None and self.live:
@@ -284,6 +287,7 @@ def _play(
             "max_llm_requests_per_run": 0,
             "max_run_tokens": 0,
             "max_run_seconds": 0,
+            "max_live_runs_per_hour": 0,
             "require_approval": header.get("require_approval", False),
         }
     )
@@ -293,6 +297,7 @@ def _play(
         llm_provider=_ReplayLLM(player),
         research_provider=_ReplayResearch(player),
     )
+    runtime.before_publishing = player.stop_if_recorded
     stopped = None
     resuming = False
     try:

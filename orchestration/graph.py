@@ -2,7 +2,10 @@
 
 import hashlib
 import logging
+import math
 import threading
+from collections.abc import Callable
+from time import monotonic
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -56,6 +59,14 @@ class NotAwaitingApproval(RuntimeError):
     """The run has no answer waiting for a decision."""
 
 
+class RunsLimited(RuntimeError):
+    """Too many live runs were started in the last hour."""
+
+    def __init__(self, limit: int, retry_after: int) -> None:
+        self.retry_after = retry_after
+        super().__init__(f"Only {limit} live runs may start per hour; try again later.")
+
+
 class DuplicateRun(RuntimeError):
     """An idempotency key was already used, and its run cannot simply be returned."""
 
@@ -82,6 +93,8 @@ class WorkflowRuntime:
         self.store = RunStore(settings.run_store_dir) if saves else None
         self._active: dict[str, RunControl] = {}
         self._lock = threading.Lock()
+        self._starts: list[float] = []  # When live runs started or resumed, in this process.
+        self.before_publishing: Callable[[], None] = lambda: None  # Lets a replay stop here.
 
     def run(
         self,
@@ -111,6 +124,11 @@ class WorkflowRuntime:
             if earlier is not None:
                 self._release(state["task_id"])
                 return earlier
+        try:
+            self._count_start()
+        except RunsLimited:
+            self._release(state["task_id"])
+            raise
         path = self.store.recording_path(state["task_id"]) if self.store else None
         recorder = path and Recorder.start(
             path, state["user_request"], self.settings, require_approval=require_approval
@@ -138,6 +156,7 @@ class WorkflowRuntime:
             if state["status"] in FINAL_STATUSES:
                 status = state["status"].replace("_", " ")
                 raise RunNotResumable(f"The run is already {status}.")
+            self._count_start()
             planned = state.get("metadata", {}).get("plan_validated", False)
             state = {
                 **state,
@@ -161,6 +180,7 @@ class WorkflowRuntime:
     def decide(self, task_id: str, decision: Decision) -> WorkflowState:
         """Publish, edit or reject an answer that is waiting for approval."""
         self._claim(task_id)
+        self._active[task_id].close()  # A decision is not a run, so it cannot be cancelled.
         try:
             state = self.get_task(task_id)
             if state is None:
@@ -199,17 +219,25 @@ class WorkflowRuntime:
             self._release(task_id)
 
     def cancel(self, task_id: str) -> bool:
-        """Ask a running run to stop before its next request; return whether it was running."""
+        """Stop a running run now; return False if it is not running or is being published."""
         with self._lock:
             control = self._active.get(task_id)
-        if control is None:
-            return False
-        control.cancel()
-        return True
+        return control is not None and control.cancel()
 
     def running(self) -> list[str]:
         with self._lock:
             return list(self._active)
+
+    def _count_start(self) -> None:
+        limit = self.settings.max_live_runs_per_hour
+        if self.settings.mock_mode or not limit:
+            return
+        with self._lock:
+            now = monotonic()
+            self._starts = [start for start in self._starts if now - start < 3600]
+            if len(self._starts) >= limit:
+                raise RunsLimited(limit, math.ceil(3600 - (now - self._starts[0])))
+            self._starts.append(now)
 
     def _claim(self, task_id: str) -> None:
         limits = self.settings
@@ -238,7 +266,11 @@ class WorkflowRuntime:
         latest = state
         try:
             for snapshot in self.graph.stream(state, config=config, stream_mode="values"):
-                latest = self._keep(_held_for_approval(snapshot))
+                snapshot = _held_for_approval(snapshot)
+                if snapshot["status"] in {"completed", "awaiting_approval"}:
+                    self.before_publishing()
+                    self._active[task_id].close()
+                latest = self._keep(snapshot)
             return latest
         except RunStopped as stop:
             if recorder:

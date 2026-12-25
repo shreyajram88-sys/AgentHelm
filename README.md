@@ -100,9 +100,9 @@ Each live run has three limits, checked before every model request, retries incl
 | `AGENTHELM_MAX_RUN_TOKENS` | 60000 |
 | `AGENTHELM_MAX_RUN_SECONDS` | 900 |
 
-The token limit counts what the provider reports, so the last reply can pass it, and refused or malformed replies are not counted. A request already sent is not interrupted when time runs out. A run also ends if an agent answers a rejection with the same text again, unless the reviewer suggested a new search.
+Before each request, the longest possible reply is set aside, so a run stops rather than send something that might pass its token limit. Unusable and timed-out replies count as estimates. A run also ends if an agent answers a rejection with the same text again, unless the reviewer suggested a new search.
 
-`GET /tasks/running` lists the runs in progress, and `POST /tasks/{task_id}/cancel` stops one before its next request. A run that needs no more requests still finishes.
+`GET /tasks/running` lists the runs in progress, and `POST /tasks/{task_id}/cancel` stops one at once, without waiting for a reply. A cancelled run never publishes an answer; if publishing has already begun, the cancel is refused with 409. The provider may still finish, and count, a request that was already sent. Running out of time works the same way, except that a finished answer is still published.
 
 To decide yourself whether an answer is published, send `"require_approval": true` with `POST /tasks`, or set `AGENTHELM_REQUIRE_APPROVAL=true` for every run. The run then ends as `awaiting_approval`, with the text in `pending_answer`. Decide with `POST /tasks/{task_id}/decision`, sending one of:
 
@@ -119,7 +119,17 @@ python -m examples.decide_run TASK_ID
 python -m examples.decide_run TASK_ID --approve
 ```
 
-The API has no sign-in yet, so anyone who can reach it can cancel runs and approve answers. Keep it on your own computer.
+### Access key
+
+In live mode the API can spend your model allowance, so the server will not start without an access key. Create one, put it in `.env` as `AGENTHELM_ACCESS_KEY`, and send it as the `X-API-Key` header:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Every task route needs the key; `/health` and the interactive docs at `/docs` do not, and `/docs` has an Authorize button for it. Mock mode needs no key unless you set one. All callers share the one key, and it is sent as plain text, so use HTTPS if the server is reachable from other computers.
+
+At most 6 live runs can be started or resumed per hour (`AGENTHELM_MAX_LIVE_RUNS_PER_HOUR`, 0 for no limit). Beyond that, the API answers 429 with a `Retry-After` header. The count starts again when the server restarts.
 
 ## Tests and lint
 

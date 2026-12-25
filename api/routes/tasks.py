@@ -11,6 +11,7 @@ from orchestration.graph import (
     DuplicateRun,
     NotAwaitingApproval,
     RunNotResumable,
+    RunsLimited,
     WorkflowRuntime,
 )
 from orchestration.state import Decision, WorkflowState
@@ -53,6 +54,8 @@ def create_task(
             idempotency_key=idempotency_key,
             require_approval=payload.require_approval,
         )
+    except RunsLimited as exc:
+        raise _too_many_runs(exc) from exc
     except DuplicateRun as exc:
         raise HTTPException(
             status_code=409,
@@ -74,11 +77,18 @@ def resume_task(
         result = runtime.resume(task_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Task not found") from exc
+    except RunsLimited as exc:
+        raise _too_many_runs(exc) from exc
     except RunNotResumable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Workflow execution failed") from exc
     return _task_response(result, "mock" if runtime.settings.mock_mode else "live")
+
+
+def _too_many_runs(exc: RunsLimited) -> HTTPException:
+    headers = {"Retry-After": str(exc.retry_after)}
+    return HTTPException(status_code=429, detail=str(exc), headers=headers)
 
 
 def _task_response(result: WorkflowState, configured_mode: str) -> TaskResponse:
@@ -108,11 +118,13 @@ def _task_response(result: WorkflowState, configured_mode: str) -> TaskResponse:
 def cancel_task(
     task_id: str, runtime: Annotated[WorkflowRuntime, Depends(get_runtime)]
 ) -> dict[str, str]:
-    """Stop a run before its next model request; a request already sent is not interrupted."""
+    """Stop a run now. The provider may still finish a request that was already sent."""
     if not runtime.cancel(task_id):
         if runtime.get_task(task_id) is None:
             raise HTTPException(status_code=404, detail="Task not found")
-        raise HTTPException(status_code=409, detail="The run is not running.")
+        raise HTTPException(
+            status_code=409, detail="The run is not running, or is already publishing."
+        )
     return {"task_id": task_id, "status": "cancelling"}
 
 
