@@ -17,6 +17,18 @@ AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans 
 - Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
 - Crossref scholarly metadata retrieval for live research, separate from the LLM provider; no Crossref API key is required.
 
+## Watch it work
+
+[![Watch the walkthrough: a finished live run](docs/media/live-run.png)](docs/media/walkthrough.mp4)
+
+**[Watch the walkthrough](docs/media/walkthrough.mp4)** (4 min 26 s, with a voice). It shows Mock mode, a real Live run and every page. The waiting in the Live run is sped up 10 times, and marked where it is.
+
+The Live run asked: "Does spaced repetition with Anki improve medical students' exam performance?" It found 5 papers on Crossref and used 8 model requests and 26,078 tokens in 2 min 49 s. The reviewer sent one draft back because it used a number, 303, that no abstract gives.
+
+![The published answer with links to its five papers](docs/media/live-answer.png)
+
+This is one run on 2026-12-25, not a measure of how often a run succeeds. An earlier run of the same question stopped without an answer because of a bug that is now fixed. The answer rests on abstracts, not full papers, and leaves out one result from the first study: Anki users had a slightly lower grade average.
+
 ## Screenshots
 
 These were taken in Mock mode, which uses an invented sample paper.
