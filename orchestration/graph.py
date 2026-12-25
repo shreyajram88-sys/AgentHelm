@@ -38,6 +38,7 @@ from orchestration.state import (
     WorkflowState,
     new_workflow_state,
 )
+from orchestration.tracing import active_trace_file, mark_error, set_known, traced, traced_step
 from research.base import ResearchProvider
 from research.evidence import merge_records, selected_evidence
 from tools.base import ToolResult
@@ -175,7 +176,7 @@ class WorkflowRuntime:
             self._release(task_id)
             raise
         path = self.store.recording_path(task_id) if self.store else None
-        return self._execute(state, Recorder.resume(path) if path else None)
+        return self._execute(state, Recorder.resume(path) if path else None, resumed=True)
 
     def decide(self, task_id: str, decision: Decision) -> WorkflowState:
         """Publish, edit or reject an answer that is waiting for approval."""
@@ -257,8 +258,35 @@ class WorkflowRuntime:
         with self._lock:
             self._active.pop(task_id, None)
 
-    def _execute(self, state: WorkflowState, recorder: Recorder | None) -> WorkflowState:
-        """Run a claimed task, keeping a snapshot after every step."""
+    def _execute(
+        self, state: WorkflowState, recorder: Recorder | None, *, resumed: bool = False
+    ) -> WorkflowState:
+        """Run a claimed task inside a trace."""
+        task_id = state["task_id"]
+        earlier = len(state.get("llm_executions", []))
+        token = active_trace_file.set(self.store.trace_path(task_id) if self.store else None)
+        try:
+            with traced(
+                "agenthelm.run", **{"agenthelm.task_id": task_id, "agenthelm.resumed": resumed}
+            ) as span:
+                result = self._run_steps(state, recorder)
+                calls = result.get("llm_executions", [])[earlier:]
+                set_known(
+                    span,
+                    {
+                        "agenthelm.status": result["status"],
+                        "agenthelm.model_calls": len(calls),
+                        "agenthelm.tokens": sum(call.total_tokens or 0 for call in calls),
+                    },
+                )
+                if result["status"] not in FINAL_STATUSES:
+                    mark_error(span, result.get("error_category") or "workflow")
+                return result
+        finally:
+            active_trace_file.reset(token)
+
+    def _run_steps(self, state: WorkflowState, recorder: Recorder | None) -> WorkflowState:
+        """Keep a snapshot after every step."""
         task_id = state["task_id"]
         config = {"configurable": {"thread_id": task_id}}
         recorder_token = active_recorder.set(recorder)
@@ -724,12 +752,17 @@ def build_workflow(
                 ],
             }
 
-    builder.add_node("supervisor_planning", plan_node)
+    def specialist_for(state: WorkflowState) -> str:
+        current = state.get("current_subtask_id")
+        tasks = state.get("subtasks", [])
+        return next((t.assigned_specialist.value for t in tasks if t.task_id == current), "unknown")
+
+    builder.add_node("supervisor_planning", traced_step(lambda _: "supervisor", plan_node))
     builder.add_node("plan_validation", validate_plan_node)
-    builder.add_node("specialist_execution", specialist_node)
-    builder.add_node("reviewer_evaluation", reviewer_node)
+    builder.add_node("specialist_execution", traced_step(specialist_for, specialist_node))
+    builder.add_node("reviewer_evaluation", traced_step(lambda _: "reviewer", reviewer_node))
     builder.add_node("bounded_failure", failure_node)
-    builder.add_node("supervisor_synthesis", synthesis_node)
+    builder.add_node("supervisor_synthesis", traced_step(lambda _: "supervisor", synthesis_node))
     builder.add_node("task_dispatch", dispatch_node)
     builder.add_edge(START, "supervisor_planning")
     builder.add_edge("supervisor_planning", "plan_validation")

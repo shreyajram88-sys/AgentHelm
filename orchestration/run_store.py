@@ -50,6 +50,10 @@ class RunStore:
         path = self._path(task_id)
         return path and path.with_suffix(".recording.jsonl")
 
+    def trace_path(self, task_id: str) -> Path | None:
+        path = self._path(task_id)
+        return path and path.with_suffix(".trace.jsonl")
+
     def save(self, state: WorkflowState) -> None:
         """Save a snapshot; a run must not fail because its copy could not be written."""
         path = self._path(state["task_id"])

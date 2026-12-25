@@ -55,6 +55,25 @@ python -m examples.tamper_demo
 
 It invents a citation, exaggerates a result and stops a run halfway, then shows AgentHelm catching or recovering from each. The model replies and the paper are scripted; the workflow and its checks are the real ones.
 
+## Fault tests
+
+AgentHelm is given problems on purpose, and what it does is scored:
+
+| Group | Handled |
+|---|---|
+| Bad content | 9 of 13 |
+| Broken steps | 6 of 6 |
+| Outages | 5 of 5 |
+| Limits and control | 6 of 6 |
+| Good answers | 6 of 8 |
+| **All** | **32 of 38** |
+
+```powershell
+python -m evals
+```
+
+This runs offline in seconds, and GitHub Actions fails if any result changes. The model's replies are scripted and the scripted reviewer approves everything, so the score covers AgentHelm's own code, not the quality of a real model's answers. The problems it does not handle, such as a finding turned upside down or a correctly rounded number being sent back, are listed with the rest in [docs/evals.md](docs/evals.md). In live runs, only the AI reviewer or a person can catch wording that misstates a paper.
+
 ## Run the API
 
 ```powershell
@@ -119,6 +138,17 @@ python -m examples.decide_run TASK_ID
 python -m examples.decide_run TASK_ID --approve
 ```
 
+### Traces
+
+Each saved run also leaves `TASK_ID.trace.jsonl`, with the time, tokens, retries and result of every step, model call and search. It holds no prompts, search terms, answers or error messages. To see it as a timeline, or to try one without a key:
+
+```powershell
+python -m examples.show_trace TASK_ID
+python -m examples.show_trace --demo
+```
+
+Traces are [OpenTelemetry](https://opentelemetry.io/) spans, so a program that sets up its own OpenTelemetry exporter receives them too. AgentHelm itself sends them nowhere.
+
 ### Access key
 
 In live mode the API can spend your model allowance, so the server will not start without an access key. Create one, put it in `.env` as `AGENTHELM_ACCESS_KEY`, and send it as the `X-API-Key` header:
@@ -133,7 +163,7 @@ At most 6 live runs can be started or resumed per hour (`AGENTHELM_MAX_LIVE_RUNS
 
 ## Tests and lint
 
-GitHub Actions runs these checks and the mock demo on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.
+GitHub Actions runs these checks, the demos and the fault tests on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.
 
 ```powershell
 pytest
@@ -150,6 +180,6 @@ Task detail responses include assumptions and missing information, agent/reviewe
 
 ## Roadmap
 
-Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory and persistent checkpoints. Later phases may add tracing, dashboards, Docker, and cloud deployment. Those are not part of this implementation.
+Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory and persistent checkpoints. Later phases may add dashboards, Docker, and cloud deployment. Those are not part of this implementation.
 
 

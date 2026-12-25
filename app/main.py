@@ -9,9 +9,11 @@ from api.routes.tasks import router as tasks_router
 from app.config import get_settings
 from app.logging_config import configure_logging
 from app.security import MISSING_KEY, require_access_key
+from orchestration.tracing import configure_tracing
 
 settings = get_settings()
 configure_logging(settings.log_level)
+configure_tracing()
 
 
 @asynccontextmanager

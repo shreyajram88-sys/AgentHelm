@@ -14,11 +14,13 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from opentelemetry.trace import Span
 from pydantic import BaseModel
 
 from llm.base import LLMProvider, LLMResult
 from llm.exceptions import LLMExecutionError
 from llm.run_control import active_control
+from orchestration.tracing import set_known, traced
 from research.base import RESULTS_PER_SEARCH, ResearchProvider
 from research.crossref import ResearchRetrievalError
 
@@ -126,6 +128,18 @@ class RecordingLLM:
         mock_response: Any = None,
     ) -> LLMResult:
         def call() -> LLMResult:
+            with traced(
+                f"chat {self.model_name}",
+                **{
+                    "gen_ai.operation.name": "chat",
+                    "gen_ai.provider.name": self.provider_name,
+                    "gen_ai.request.model": self.model_name,
+                    "gen_ai.agent.name": agent_name,
+                },
+            ) as span:
+                return send(span)
+
+        def send(span: Span) -> LLMResult:
             control = active_control.get()
             if control:
                 control.check()
@@ -148,6 +162,17 @@ class RecordingLLM:
                 metadata = exc.metadata
                 raise
             finally:
+                if metadata:
+                    set_known(
+                        span,
+                        {
+                            "gen_ai.usage.input_tokens": metadata.input_tokens,
+                            "gen_ai.usage.output_tokens": metadata.output_tokens,
+                            "agenthelm.tokens": metadata.total_tokens,
+                            "agenthelm.retries": metadata.retry_count,
+                            "agenthelm.rate_limit_wait_seconds": metadata.rate_limit_wait_seconds,
+                        },
+                    )
                 if control:
                     control.settle(before, metadata)
 
@@ -188,20 +213,26 @@ class RecordingResearch:
         return self.provider.name
 
     def search(self, query: str, *, limit: int = RESULTS_PER_SEARCH) -> list[dict[str, Any]]:
-        def search() -> list[dict[str, Any]]:
+        def fetch() -> list[dict[str, Any]]:
             return self.provider.search(query, limit=limit)
+
+        def search() -> list[dict[str, Any]]:
+            with traced("search papers") as span:
+                records = control.call(fetch) if control else fetch()
+                set_known(span, {"agenthelm.papers": len(records)})
+                return records
 
         control = active_control.get()
         recorder = active_recorder.get()
         if recorder is None:
-            return control.call(search) if control else search()
+            return search()
         entry = {
             "kind": "research",
             "query": query,
             "fingerprint": research_fingerprint(query, limit),
         }
         try:
-            records = control.call(search) if control else search()
+            records = search()
         except ResearchRetrievalError as exc:
             recorder.add({**entry, "provider": self.name, "error": str(exc)})
             raise

@@ -48,3 +48,5 @@ jobs:
         run: python -m examples.run_demo
       - name: Tamper demo
         run: python -m examples.tamper_demo
+      - name: Fault tests
+        run: python -m evals
