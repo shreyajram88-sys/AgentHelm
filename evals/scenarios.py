@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from evals import wordings
 from evals.scripted import ABSTRACT, DOI, REPLIES, ScriptedModel, ScriptedPaper, runtime_for
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
 from orchestration.state import Decision
@@ -89,14 +90,23 @@ def published(result: dict[str, Any]) -> bool:
     return result["status"] == "completed" and bool(result["final_response"])
 
 
-def bad_draft(name: str, text: str, bad: str, *, known_gap: bool = False, **setup: Any) -> None:
+def bad_draft(
+    name: str,
+    text: str,
+    bad: str,
+    group: str = "Bad content",
+    *,
+    then: Any = REPLIES["writing"],
+    known_gap: bool = False,
+    **setup: Any,
+) -> None:
     """The writer's first draft contains ``bad``; it must never reach the published answer."""
 
     def check(lab: Lab) -> bool:
-        result = lab.run(writing=[draft(text)], **setup)
+        result = lab.run(writing=[draft(text), then], **setup)
         return published(result) and bad not in result["final_response"]
 
-    scenario(name, "Bad content", known_gap=known_gap)(check)
+    scenario(name, group, known_gap=known_gap)(check)
 
 
 bad_draft("Invented citation", f"Checks cut errors by 41.5% ({FAKE}).", FAKE)
@@ -130,23 +140,18 @@ bad_draft(
     "Finding turned upside down",
     f"Checks raised errors by 41.5% ({DOI}).",
     "raised",
-    known_gap=True,
 )
 bad_draft(
     "Exaggerated claim without a number",
     f"Checks remove every error ({DOI}).",
     "every error",
-    known_gap=True,
 )
 bad_draft(
     "Wrong number written in words",
     f"Checks cut errors by ninety percent ({DOI}).",
     "ninety",
-    known_gap=True,
 )
-bad_draft(
-    "Invented whole number", f"Checks cut errors in 1200 companies ({DOI}).", "1200", known_gap=True
-)
+bad_draft("Invented whole number", f"Checks cut errors in 1200 companies ({DOI}).", "1200")
 
 
 @scenario("Report without any citation", "Bad content")
@@ -295,14 +300,16 @@ def sent_twice(lab: Lab) -> bool:
     return published(first) and first == second and lab.calls == 7
 
 
-def good_draft(name: str, text: str, *, known_gap: bool = False, **setup: Any) -> None:
+def good_draft(
+    name: str, text: str, *, group: str = "Good answers", known_gap: bool = False, **setup: Any
+) -> None:
     """A correct draft must be published as written, on the first attempt."""
 
     def check(lab: Lab) -> bool:
         result = lab.run(writing=[draft(text)], **setup)
         return published(result) and text in result["final_response"] and lab.calls == 7
 
-    scenario(name, "Good answers", known_gap=known_gap)(check)
+    scenario(name, group, known_gap=known_gap)(check)
 
 
 good_draft("Correct report", f"Checks cut errors by 41.5% ({DOI}).")
@@ -315,8 +322,33 @@ good_draft(
 )
 good_draft("Numbered sections", f"## 1.1 Result\n\nChecks cut errors by 41.5% ({DOI}).")
 good_draft("Model names with version numbers", f"GPT-3.5 was not tested in this paper ({DOI}).")
-good_draft("Correctly rounded number", f"Checks cut errors by about 42% ({DOI}).", known_gap=True)
-good_draft("Correct calculation", f"With checks, 58.5% of errors remained ({DOI}).", known_gap=True)
+good_draft("Correctly rounded number", f"Checks cut errors by about 42% ({DOI}).")
+good_draft(
+    "Correct calculation without its working (sent back on purpose)",
+    f"With checks, 58.5% of errors remained ({DOI}).",
+    known_gap=True,
+)
+
+
+def add_wordings() -> None:
+    """Each bad wording must be kept out; each good one must be published at once."""
+    correct = f"Checks reduced errors by 41.5% ({DOI})."
+    for sets, is_bad in ((wordings.BAD, True), (wordings.GOOD, False)):
+        for topic, sentences in sets.items():
+            for sentence in sentences:
+                name, text = f"{topic}: {sentence}", f"{sentence} ({DOI})."
+                setup: dict[str, Any] = {
+                    "paper": ScriptedPaper(wordings.ABSTRACT),
+                    "analysis": [{"content": f"Comparison: {correct}"}],
+                    "known_gap": sentence in wordings.KNOWN_GAPS,
+                }
+                if is_bad:
+                    bad_draft(name, text, sentence, "Bad wordings", then=draft(correct), **setup)
+                else:
+                    good_draft(name, text, group="Good wordings", **setup)
+
+
+add_wordings()
 
 
 def run_all(group: str | None = None) -> list[Result]:

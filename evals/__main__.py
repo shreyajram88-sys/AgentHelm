@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 
 from evals.scenarios import Result, run_all
+from examples import allow_any_character
 
 PUBLISHED = Path(__file__).parent.parent / "docs" / "evals.md"
 INTRO = """# Fault tests
@@ -15,6 +16,9 @@ no network. `python -m evals --write` updates this page.
 The workflow, checks, limits and resume are the real ones. The model's replies and the paper are
 scripted, and **the scripted reviewer approves everything**, so these results show only what
 AgentHelm's own code catches. They do not measure how good a real model's answers are.
+
+The wordings were written before the rules that check them. Some good ones and drafts from earlier
+live runs were then used to remove false alarms, so expect lower scores on text not seen before.
 """
 
 
@@ -31,7 +35,7 @@ def _group_table(results: list[Result]) -> list[str]:
 def report(results: list[Result]) -> str:
     lines = [INTRO, "## Summary", "", *_group_table(results), ""]
     lines += [
-        "For good answers, handled means published unchanged at the first attempt.",
+        "For good answers and wordings, handled means published unchanged at the first attempt.",
         "",
         "## Every test",
         "",
@@ -48,6 +52,7 @@ def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help=f"update docs/{PUBLISHED.name}")
     args = parser.parse_args(arguments)
+    allow_any_character()
     logging.disable(logging.CRITICAL)  # The faults are intended, so their logs are noise.
     try:
         results = run_all()

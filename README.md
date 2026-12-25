@@ -61,18 +61,29 @@ AgentHelm is given problems on purpose, and what it does is scored:
 
 | Group | Handled |
 |---|---|
-| Bad content | 9 of 13 |
+| Bad content | 13 of 13 |
 | Broken steps | 6 of 6 |
 | Outages | 5 of 5 |
 | Limits and control | 6 of 6 |
-| Good answers | 6 of 8 |
-| **All** | **32 of 38** |
+| Good answers | 7 of 8 |
+| Bad wordings | 27 of 30 |
+| Good wordings | 28 of 28 |
+| **All** | **92 of 96** |
 
 ```powershell
 python -m evals
 ```
 
-This runs offline in seconds, and GitHub Actions fails if any result changes. The model's replies are scripted and the scripted reviewer approves everything, so the score covers AgentHelm's own code, not the quality of a real model's answers. The problems it does not handle, such as a finding turned upside down or a correctly rounded number being sent back, are listed with the rest in [docs/evals.md](docs/evals.md). In live runs, only the AI reviewer or a person can catch wording that misstates a paper.
+This runs offline in seconds, and GitHub Actions fails if any result changes. The model's replies are scripted and the scripted reviewer approves everything, so the score covers AgentHelm's own code, not the quality of a real model's answers. What it does not handle is listed with the rest in [docs/evals.md](docs/evals.md).
+
+Before a draft is published, AgentHelm's own code checks that:
+
+- every citation is a paper it retrieved
+- every number is in an abstract or the question, written as digits or words. Correct rounding passes, and so does a calculation that shows its working, such as `58.5% (100 - 41.5)`
+- no finding is reported with the paper's number but the opposite effect
+- no absolute claim, such as "eliminates all errors", goes beyond the abstracts, unless it is marked "Our assessment:"
+
+These rules compare numbers and clear words, not meaning. Small counts up to 10 are not checked, and subtler misstatements still need the AI reviewer or a person.
 
 ## Run the API
 
@@ -131,7 +142,7 @@ To decide yourself whether an answer is published, send `"require_approval": tru
 {"action": "edit", "text": "The corrected text, still citing its DOIs"}
 ```
 
-An edit must pass the same citation and number checks as the original. Saved runs can also be decided without a server:
+An edit must pass the same citation and number checks as the original; its wording is up to you. Saved runs can also be decided without a server:
 
 ```powershell
 python -m examples.decide_run TASK_ID

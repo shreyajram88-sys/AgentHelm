@@ -27,10 +27,10 @@ def test_weaknesses_are_listed_too():
     assert any(item.known_gap for item in SCENARIOS if item.group == "Good answers")
 
 
-@pytest.mark.parametrize("check", ["unsupported_dois", "unsupported_numbers"])
+@pytest.mark.parametrize("check", ["unsupported_dois", "unsupported_numbers", "wording_problem"])
 def test_turning_a_check_off_is_noticed(monkeypatch, check):
     for module in (agents.reviewer_agent, orchestration.grounding):
-        monkeypatch.setattr(module, check, lambda *_: [])
+        monkeypatch.setattr(module, check, lambda *_: None)
     broken = [item for item in run_all("Bad content") if not item.as_expected]
     assert len(broken) >= 2
 

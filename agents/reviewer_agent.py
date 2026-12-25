@@ -15,12 +15,8 @@ from agents.prompting import (
     subtask_view,
 )
 from llm.base import LLMProvider, json_object_in
-from orchestration.grounding import (
-    claims_to_check,
-    numbers_message,
-    unsupported_dois,
-    unsupported_numbers,
-)
+from orchestration.claims import numbers_message, unsupported_numbers, wording_problem
+from orchestration.grounding import claims_to_check, unsupported_dois
 from orchestration.state import AgentOutput, ReviewerDecision, ReviewFeedback, Subtask
 
 
@@ -118,6 +114,8 @@ class ReviewerAgent:
                 )
             if numbers := unsupported_numbers(content, evidence, original_request):
                 incomplete_reasons.append(numbers_message(numbers))
+            if problem := wording_problem(content, evidence):
+                incomplete_reasons.append(problem)
         if incomplete_reasons:
             return ReviewFeedback(
                 decision=ReviewerDecision.REVISION_REQUIRED,

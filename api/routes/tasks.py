@@ -31,6 +31,7 @@ _PROVIDER_ERROR_STATUS = {
     "ungrounded_citation": 502,
     "uncited_answer": 502,
     "unsupported_number": 502,
+    "misstated_finding": 502,
     "repeated_output": 502,
     "plan_limit": 502,
 }

@@ -193,7 +193,8 @@ class WorkflowRuntime:
             if answer is None:
                 # The reference list is always rebuilt from the retrieved papers.
                 text = decision.text.split("\n## References")[0].strip()
-                if problem := _answer_problem(state, text):
+                # A person may word a finding as they see fit; facts are still checked.
+                if problem := _answer_problem(state, text, check_wording=False):
                     raise ValueError(problem[1])
                 answer = with_references(text, _all_papers(state))
             if self.store and (path := self.store.recording_path(task_id)) and path.is_file():
@@ -351,9 +352,13 @@ def _all_papers(state: WorkflowState) -> list[dict[str, Any]]:
     return _papers_from(outputs, {item.task_id for item in outputs})
 
 
-def _answer_problem(state: WorkflowState, text: str) -> tuple[str, str] | None:
+def _answer_problem(
+    state: WorkflowState, text: str, *, check_wording: bool = True
+) -> tuple[str, str] | None:
     sources = [source for item in state.get("agent_outputs", []) for source in item.sources]
-    return citation_problem(text, sources, state["user_request"], _all_papers(state))
+    return citation_problem(
+        text, sources, state["user_request"], _all_papers(state), check_wording=check_wording
+    )
 
 
 def _held_for_approval(state: WorkflowState) -> WorkflowState:
