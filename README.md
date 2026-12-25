@@ -17,6 +17,20 @@ AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans 
 - Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
 - Crossref scholarly metadata retrieval for live research, separate from the LLM provider; no Crossref API key is required.
 
+## Screenshots
+
+These were taken in Mock mode, which uses an invented sample paper.
+
+| | |
+|---|---|
+| ![Five agents working on a run, with the reviewer's correction](docs/media/mock-run.png) The five agents, and what the reviewer sent back | ![The demo page after catching an invented citation](docs/media/demo.png) The demo catches an invented citation |
+| ![An answer held for approval](docs/media/approval.png) An answer waiting for your approval | ![The dashboard](docs/media/dashboard.png) Every run and its result |
+| ![The tool registry](docs/media/tools.png) The tools each agent may use | ![The evaluator](docs/media/evaluator.png) Tests of the checks, including the misses |
+
+On a phone:
+
+<img src="docs/media/phone-run.png" alt="A run on a phone" width="260"> <img src="docs/media/phone-offline.png" alt="The offline page on a phone" width="260">
+
 ## Technology
 
 Python 3.11+, LangGraph, LangChain Core/OpenAI, Pydantic v2, FastAPI, pytest, python-dotenv, and Ruff. Dependency ranges are in `pyproject.toml`.
