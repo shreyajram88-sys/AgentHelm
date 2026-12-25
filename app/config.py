@@ -114,6 +114,10 @@ class Settings(BaseSettings):
     require_approval: bool = False
     # Live runs are saved here after every step so they can be resumed; empty turns it off.
     run_store_dir: str = "runs"
+    # The app screen keeps its run list and saved runs here.
+    workspace_dir: str = "workspace"
+    # Mock runs on the app screen wait this long between steps, so they can be followed.
+    mock_step_seconds: float = Field(default=0.6, ge=0, le=5)
     max_plan_tasks: int = Field(default=6, ge=1, le=20)
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
 

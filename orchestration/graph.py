@@ -96,6 +96,7 @@ class WorkflowRuntime:
         self._lock = threading.Lock()
         self._starts: list[float] = []  # When live runs started or resumed, in this process.
         self.before_publishing: Callable[[], None] = lambda: None  # Lets a replay stop here.
+        self.step_seconds = 0.0  # Pause between steps, so people can follow a scripted run.
 
     def run(
         self,
@@ -300,6 +301,8 @@ class WorkflowRuntime:
                     self.before_publishing()
                     self._active[task_id].close()
                 latest = self._keep(snapshot)
+                if self.step_seconds and snapshot["status"] not in FINAL_STATUSES:
+                    self._active[task_id].wait(self.step_seconds)
             return latest
         except RunStopped as stop:
             if recorder:
@@ -350,6 +353,11 @@ def _papers_from(outputs: list[AgentOutput], task_ids: set[str]) -> list[dict[st
 def _all_papers(state: WorkflowState) -> list[dict[str, Any]]:
     outputs = state.get("agent_outputs", [])
     return _papers_from(outputs, {item.task_id for item in outputs})
+
+
+def retrieved_papers(state: WorkflowState) -> list[dict[str, Any]]:
+    """Return the papers this run relied on."""
+    return _all_papers(state)
 
 
 def _answer_problem(

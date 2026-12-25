@@ -9,10 +9,13 @@ from fastapi.staticfiles import StaticFiles
 from api.routes.demo import WEB
 from api.routes.demo import router as demo_router
 from api.routes.tasks import router as tasks_router
+from api.routes.workspace import page_router
+from api.routes.workspace import router as workspace_router
 from app.config import Settings, get_settings
 from app.limits import BodyLimit, VisitorLimit
 from app.logging_config import configure_logging
 from app.security import MISSING_KEY, require_access_key
+from app.workspace import RunDesk
 from orchestration.tracing import configure_tracing
 
 
@@ -24,6 +27,8 @@ def create_app(settings: Settings) -> FastAPI:
         if not settings.page_only and not settings.mock_mode and settings.access_key is None:
             raise RuntimeError(MISSING_KEY)
         yield
+        if not settings.page_only:
+            app.state.desk.close()
 
     hidden = {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(
@@ -38,7 +43,10 @@ def create_app(settings: Settings) -> FastAPI:
     )
     app.add_middleware(BodyLimit)
     if not settings.page_only:
+        app.state.desk = RunDesk(settings)
         app.include_router(tasks_router, dependencies=[Depends(require_access_key)])
+        app.include_router(workspace_router, dependencies=[Depends(require_access_key)])
+        app.include_router(page_router)
     app.include_router(demo_router)
     app.mount("/static", StaticFiles(directory=WEB), name="static")
 

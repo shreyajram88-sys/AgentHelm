@@ -53,6 +53,8 @@ def test_every_route_is_covered_above():
     served = {(m, path) for path, item in app.openapi()["paths"].items() for m in item}
     # Open to everyone, because neither can use the model or see a run.
     public = {("get", "/health"), ("get", "/demo"), ("post", "/demo/run")}
+    # The app screen's routes have the same check in test_workspace.py.
+    served = {(method, path) for method, path in served if not path.startswith("/api/")}
     assert len(served - public) == len(ROUTES)
 
 

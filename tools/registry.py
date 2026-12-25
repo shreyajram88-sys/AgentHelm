@@ -50,6 +50,9 @@ class ToolRegistry:
             name for name, tool in self._tools.items() if agent_name in tool.authorized_agents
         )
 
+    def tools(self) -> list[BaseTool[Any, Any]]:
+        return [self._tools[name] for name in sorted(self._tools)]
+
     @property
     def history(self) -> list[ToolResult[Any]]:
         return list(self._history)

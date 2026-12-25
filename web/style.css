@@ -1,23 +1,23 @@
-/* A ship's bridge at night. Green and red are a ship's side lights: approved and sent back. */
+/* The app's colours. Violet means approved, rose sent back and amber waiting for a person. */
 :root {
   color-scheme: dark;
-  --desk: #0d1a2a;
-  --sheet: #14263b;
-  --field: #0a1422;
-  --ink: #edf1ee;
-  --soft: #a5b6c6;
-  --rule: #2b425b;
-  --edge: #6f87a0;
-  --brand: #f0dfae;
-  --pass: #5fd39a;
-  --mark: #ff8a7a;
-  --hold: #f2c14e;
-  --on-solid: #14202e;
-  --chart: #f0e6c8;
-  --chart-ink: #1c2a3a;
-  --chart-soft: #55606a;
-  --display: Bahnschrift, "DIN Alternate", "Roboto Condensed", system-ui, sans-serif;
-  --sans: system-ui, "Segoe UI", sans-serif;
+  --desk: #261a2c;
+  --sheet: #33233b;
+  --field: #291c30;
+  --ink: #f0e8f2;
+  --soft: #b9a8c0;
+  --rule: #5b4964;
+  --edge: #8a7693;
+  --brand: #e9b8cb;
+  --pass: #c3a6dc;
+  --mark: #ff8fa9;
+  --hold: #f0b866;
+  --on-solid: #2b1d31;
+  --chart: #e6dced;
+  --chart-ink: #2b1d31;
+  --chart-soft: #655570;
+  --display: "Google Sans", "Product Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --sans: "Google Sans", "Product Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

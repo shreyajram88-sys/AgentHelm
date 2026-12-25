@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 1125" preserveAspectRatio="none">
+  <!-- Traced from the reference design. -->
+  <defs>
+    <linearGradient id="wine" x1="0" x2="1"><stop stop-color="#381b30"/><stop offset="1" stop-color="#2c1a30"/></linearGradient>
+    <linearGradient id="wave" x1="0" x2="1"><stop stop-color="#312238"/><stop offset="0.5" stop-color="#35273f"/><stop offset="1" stop-color="#32233a"/></linearGradient>
+    <linearGradient id="light" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#35273f"/><stop offset="1" stop-color="#3e304a"/></linearGradient>
+  </defs>
+  <path fill="#251a2c" d="M0 0h2000v1125H0z"/>
+  <path fill="url(#wine)" d="M1117 0C1118 130 1150 262 1225 362H2000V0z"/>
+  <path fill="#301c32" d="M1330 610C1480 690 1680 768 1850 757C1915 752 1965 735 2000 715V370H1330z"/>
+  <path fill="#2f1e32" d="M0 362C200 370 340 393 440 425C560 465 650 535 715 615L500 820L0 600z"/>
+  <path fill="url(#wave)" d="M0 427C90 480 190 510 300 560C350 583 395 608 440 620C600 645 740 645 853 604C1010 555 1100 510 1173 467L1225 400C1300 320 1370 280 1440 253C1550 200 1690 168 1800 155C1880 145 1950 138 2000 133V385C1850 395 1650 440 1507 527C1400 600 1330 760 1300 880C1275 980 1262 1060 1258 1125H647C630 1010 590 930 520 880C430 815 200 780 0 730z"/>
+  <path fill="#2d1f35" d="M1173 467C1280 470 1380 520 1433 607C1385 675 1345 745 1318 825C1240 700 1150 640 1040 615z"/>
+  <path fill="url(#light)" d="M440 620C600 645 740 645 853 604C1010 555 1100 510 1173 467C1130 535 1045 625 950 695C800 790 580 760 440 620z"/>
+</svg>

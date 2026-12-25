@@ -52,6 +52,19 @@ Open <http://127.0.0.1:8000>. You play the careless writer: type a mistake into 
 
 The page needs no key. The workflow, checks, resume and approval are the real ones; the paper and AI replies are scripted, so it does not show how well a real model writes. One example gets through on purpose, because the checks do not catch everything. Nothing typed there is kept after the reply, and it cannot reach the live model.
 
+### The app
+
+With the same server running, open <http://127.0.0.1:8000/app> to start and follow runs:
+
+- **Orchestrator:** the five agents working in order, the draft, its citations, tokens and time. Runs can be paused, resumed, approved, edited or rejected.
+- **Dashboard:** every run with its result, and how many drafts were sent back.
+- **Tool Registry:** the tools, which agents may use them, and a form to try each one.
+- **Memory & Storage:** saved runs and their size, with a button to delete them.
+- **Evaluator:** runs the fault tests and lists what is not handled.
+- **Settings:** choices for new runs, and the server's limits. Keys are shown only as set or not set.
+
+In mock mode the agents work on a built-in sample with a wrong number in the first draft, so the answer is not about your question. Runs are kept in `workspace/`. There is no sign-in yet, so in live mode the app cannot be used from the browser.
+
 ### In Docker
 
 ```powershell

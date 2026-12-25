@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentHelm</title>
+<link rel="icon" href="/static/logo-64.png">
+<link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/workspace.js" defer></script>
+<script src="/static/pages.js" defer></script>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <aside class="side" id="side">
+    <div class="brand">
+      <img src="/static/logo-64.png" alt="" width="34" height="34">
+      <span>AgentHelm</span>
+      <small id="version"></small>
+    </div>
+    <div class="side-body">
+      <button type="button" class="button new" id="new-run"><svg><use href="/static/icons.svg#plus"/></svg>New Orchestration Run</button>
+      <nav aria-label="Main">
+        <button type="button" data-page="dashboard"><svg><use href="/static/icons.svg#dashboard"/></svg>Dashboard</button>
+        <button type="button" data-page="runs" aria-current="page"><svg><use href="/static/icons.svg#orchestrator"/></svg>Orchestrator</button>
+        <button type="button" data-page="tools"><svg><use href="/static/icons.svg#tools"/></svg>Tool Registry</button>
+        <button type="button" data-page="storage"><svg><use href="/static/icons.svg#memory"/></svg>Memory &amp; Storage</button>
+        <button type="button" data-page="evaluator"><svg><use href="/static/icons.svg#evaluator"/></svg>Evaluator</button>
+        <button type="button" data-page="settings"><svg><use href="/static/icons.svg#settings"/></svg>Settings</button>
+      </nav>
+      <h2 class="recent-title">Recent runs</h2>
+      <ul class="recent" id="recent"></ul>
+    </div>
+    <div class="account"><p><i></i><span>Local workspace</span></p></div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <p class="crumbs"><span id="section">Runs</span> <span id="slash" aria-hidden="true">/</span> <strong id="crumb">None yet</strong></p>
+      <div class="facts">
+        <div class="switch" role="group" aria-label="Mode for new runs">
+          <button type="button" id="mode-live" aria-pressed="false">Live</button>
+          <button type="button" id="mode-mock" aria-pressed="true">Mock</button>
+        </div>
+        <span class="fact"><svg><use href="/static/icons.svg#tokens"/></svg><span id="tokens">No tokens used</span></span>
+        <span class="fact"><svg><use href="/static/icons.svg#clock"/></svg><span id="elapsed">00:00 elapsed</span></span>
+        <button type="button" class="icon" id="fullscreen" aria-label="Full screen"><svg><use href="/static/icons.svg#expand"/></svg></button>
+        <button type="button" class="icon" id="toggle-side" aria-label="Show or hide the sidebar" aria-controls="side"><svg><use href="/static/icons.svg#sidebar"/></svg></button>
+      </div>
+    </header>
+
+    <main id="run" hidden>
+      <div class="heading">
+        <h1 id="title"></h1>
+        <span class="pill" id="status" role="status"></span>
+        <div class="heading-actions">
+          <button type="button" class="button" id="pause"><svg><use id="pause-icon" href="/static/icons.svg#pause"/></svg><span id="pause-text">Pause</span></button>
+          <button type="button" class="button" id="open-settings"><svg><use href="/static/icons.svg#settings"/></svg>Run Settings</button>
+        </div>
+      </div>
+      <p id="problem" class="problem" role="alert"></p>
+
+      <h2>Pipeline</h2>
+      <ol class="pipeline" id="pipeline"></ol>
+      <div id="sent-back" class="sent-back" hidden></div>
+
+      <h2>Output</h2>
+      <section class="output">
+        <header><h3 id="output-title"></h3><p id="budget"></p></header>
+        <div class="document" id="document"></div>
+        <div id="decision" class="decision" hidden>
+          <label for="held">Waiting for your approval. Edit the text if you like.</label>
+          <textarea id="held" rows="8"></textarea>
+          <div class="actions">
+            <button type="button" class="button primary" id="approve">Approve</button>
+            <button type="button" class="button" id="edit">Publish my edit</button>
+            <button type="button" class="button" id="reject">Reject</button>
+          </div>
+        </div>
+        <footer id="sources" hidden><h4 id="sources-title"></h4><ul id="citations"></ul></footer>
+      </section>
+    </main>
+
+    <main id="page" class="page" hidden></main>
+
+    <main id="empty" class="empty" hidden>
+      <img src="/static/logo-192.png" alt="" width="96" height="96">
+      <h1>Start your first run</h1>
+      <p>Ask a research question. Five agents plan, find papers, compare them, write an answer and check it.</p>
+      <button type="button" class="button primary" id="first-run">New Orchestration Run</button>
+    </main>
+  </div>
+</div>
+
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form method="dialog" id="new-form">
+    <h2 id="new-title">New orchestration run</h2>
+    <label for="task">Research question</label>
+    <textarea id="task" rows="4" maxlength="20000" required></textarea>
+    <p id="mode-note" class="note"></p>
+    <label class="option"><input type="checkbox" id="approval"> Ask me before publishing the answer</label>
+    <p id="new-problem" class="problem" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="button primary" id="start">Start run</button>
+      <button type="button" class="button" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <h2 id="settings-title">Run settings</h2>
+  <dl id="settings-list"></dl>
+  <p class="note">These were fixed when the run started.</p>
+  <div class="actions"><button type="button" class="button" data-close>Close</button></div>
+</dialog>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete this run?</h2>
+  <p id="delete-text"></p>
+  <div class="actions">
+    <button type="button" class="button primary" id="delete">Delete run</button>
+    <button type="button" class="button" data-close>Keep it</button>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+</body>
+</html>
