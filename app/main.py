@@ -4,7 +4,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from fastapi.staticfiles import StaticFiles
 
+from api.routes.demo import WEB
+from api.routes.demo import router as demo_router
 from api.routes.tasks import router as tasks_router
 from app.config import get_settings
 from app.logging_config import configure_logging
@@ -30,6 +33,8 @@ app = FastAPI(
     description="Phase 1 multi-agent orchestration API",
 )
 app.include_router(tasks_router, dependencies=[Depends(require_access_key)])
+app.include_router(demo_router)
+app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
 @app.get("/health")

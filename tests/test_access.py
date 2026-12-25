@@ -51,7 +51,9 @@ def test_every_task_route_needs_the_key(serve, method, url, headers):
 
 def test_every_route_is_covered_above():
     served = {(m, path) for path, item in app.openapi()["paths"].items() for m in item}
-    assert len(served - {("get", "/health")}) == len(ROUTES)
+    # Open to everyone, because neither can use the model or see a run.
+    public = {("get", "/health"), ("get", "/demo"), ("post", "/demo/run")}
+    assert len(served - public) == len(ROUTES)
 
 
 def test_the_right_key_works(serve):

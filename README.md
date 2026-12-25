@@ -10,6 +10,7 @@ AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans 
 - Pydantic schemas for plans, subtasks, outputs, review decisions, and API payloads.
 - Research, Analysis, Writing, Reviewer, and Supervisor roles.
 - Authorized calculator, text analysis, document reader, and deterministic research mock tools.
+- A web page at `/` for trying to get a mistake past the checks.
 - FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`, `GET /tasks/running`, and `POST /tasks/{task_id}/resume`, `/cancel` and `/decision`.
 - Limits on requests, tokens and time for each run, cancelling, and optional human approval before an answer is published.
 - Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
@@ -40,6 +41,16 @@ OpenAI compatibility remains available with `LLM_PROVIDER=openai`, `OPENAI_API_K
 Live research uses `RESEARCH_PROVIDER=crossref` and optionally `CROSSREF_MAILTO` for Crossref's polite pool. Retrieved metadata and abstracts are preserved with DOI URLs; the Research Agent labels its generated explanation separately. Crossref results are deposited scholarly metadata, not full text or a guarantee of peer review. Retrieval errors fail visibly and never switch to mock results. Retrieved content is treated as untrusted input.
 
 Settings use the `AGENTHELM_` prefix. The earlier `AGENTOS_` names still work; if both are set in the same place, `AGENTHELM_` wins.
+
+## Try it in the browser
+
+```powershell
+python -m uvicorn app.main:app
+```
+
+Open <http://127.0.0.1:8000>. You play the careless writer: type a mistake into the draft, or pick an example, and see whether AgentHelm catches it before publishing. You can also hold the answer for your approval, or close the program halfway and watch the run resume.
+
+The page needs no key. The workflow, checks, resume and approval are the real ones; the paper and AI replies are scripted, so it does not show how well a real model writes. One example gets through on purpose, because the checks do not catch everything. Nothing typed there is kept after the reply, and it cannot reach the live model.
 
 ## Run the demo
 

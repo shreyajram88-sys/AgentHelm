@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentHelm: try to get a mistake published</title>
+<meta name="description" content="Write a mistake into an AI agent's draft and see whether AgentHelm catches it before it is published.">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <p class="name">AgentHelm</p>
+  <h1>Try to get a mistake published.</h1>
+  <p class="lead">Five AI agents answer a question from a research paper. You play the careless writer. AgentHelm checks your draft against the paper before anyone sees it.</p>
+</header>
+
+<main>
+  <section class="desk" aria-labelledby="desk-title">
+    <h2 id="desk-title" class="visually-hidden">Paper and draft</h2>
+    <article class="paper">
+      <h3>The paper says</h3>
+      <p id="abstract" class="manuscript"></p>
+      <p class="cite">DOI <span id="doi"></span></p>
+    </article>
+
+    <form id="form">
+      <label for="draft">Your draft</label>
+      <textarea id="draft" class="manuscript" rows="4" required spellcheck="false"></textarea>
+      <fieldset>
+        <legend>Or start from an example</legend>
+        <div id="presets" class="presets"></div>
+      </fieldset>
+      <label class="option"><input type="checkbox" id="approval"> Ask me before publishing</label>
+      <label class="option"><input type="checkbox" id="crash"> Close the program halfway through</label>
+      <button type="submit" id="submit" class="primary">Run the agents</button>
+      <p id="problem" class="problem" role="alert"></p>
+    </form>
+  </section>
+
+  <section class="run" aria-labelledby="verdict">
+    <div aria-live="polite">
+      <h2 id="verdict" tabindex="-1">Loading the example</h2>
+      <p id="summary"></p>
+    </div>
+
+    <div id="decision" class="decision" hidden>
+      <label for="held">Waiting for you. Nothing is published yet.</label>
+      <textarea id="held" class="manuscript" rows="4" spellcheck="false"></textarea>
+      <div class="actions">
+        <button type="button" id="approve" class="primary">Approve</button>
+        <button type="button" id="edit">Publish my edit</button>
+        <button type="button" id="reject">Reject</button>
+      </div>
+      <p id="refused" class="problem" role="alert"></p>
+    </div>
+
+    <div id="published" hidden>
+      <h3>Published answer</h3>
+      <p id="answer" class="manuscript answer"></p>
+    </div>
+
+    <h3>What each agent did</h3>
+    <ol id="steps" class="steps"></ol>
+    <p id="timing" class="note"></p>
+  </section>
+</main>
+
+<footer>
+  <p><strong>What is real here:</strong> the workflow, the checks, the resume and the approval step. <strong>What is scripted:</strong> the paper and the AI replies, so this page needs no API key and says nothing about how well a real model writes. If your draft is sent back, the scripted writer replies with a correct one.</p>
+  <p>The checks compare numbers, citations and clear words, not meaning, so some mistakes get through. <a href="https://github.com/shreyajram88-sys/AgentHelm/blob/main/docs/evals.md">See every test, including the misses</a> or <a href="https://github.com/shreyajram88-sys/AgentHelm">read the code</a>.</p>
+</footer>
+</body>
+</html>
