@@ -126,6 +126,25 @@ def screen(request: Request) -> Response:
     return FileResponse(WEB / "workspace.html", headers=PAGE_HEADERS)
 
 
+@page_router.get("/manifest.webmanifest")
+def manifest() -> FileResponse:
+    """The name, icons and colours of the installed app."""
+    return FileResponse(
+        WEB / "manifest.webmanifest", media_type="application/manifest+json", headers=PAGE_HEADERS
+    )
+
+
+@page_router.get("/sw.js")
+def worker() -> FileResponse:
+    """Served from the top, because a worker only covers the folder it comes from."""
+    return FileResponse(WEB / "sw.js", media_type="text/javascript", headers=PAGE_HEADERS)
+
+
+@page_router.get("/offline")
+def offline_page() -> FileResponse:
+    return FileResponse(WEB / "offline.html", headers=PAGE_HEADERS)
+
+
 @router.get("/welcome")
 def welcome(request: Request) -> dict[str, bool]:
     """What the login page may offer."""

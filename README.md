@@ -91,6 +91,15 @@ In mock mode the agents work on a built-in sample with a wrong number in the fir
 
 **Visitors and the owner.** Live mode spends the owner's model allowance, so only the owner can use it. A visitor gets 2 mock runs (`AGENTHELM_FREE_RUNS`) and is then shown how to get their own copy. You become the owner by signing in on the computer that runs the server. From another device, enter `AGENTHELM_ACCESS_KEY` once under Settings.
 
+### Install it as an app
+
+AgentHelm can be installed from [agenthelm.onrender.com](https://agenthelm.onrender.com), or from your own copy on the computer that runs it. Installed, it has its own icon and window.
+
+- **Chrome or Edge, on a computer or Android:** sign in and choose **Install the app**, or use the browser's menu.
+- **iPhone or iPad:** in Safari, tap **Share**, then **Add to Home Screen**.
+
+It still needs a connection, because the agents work on the server. Only the offline page is kept on the device, never accounts or runs.
+
 ### In Docker
 
 ```powershell
@@ -103,7 +112,7 @@ Package versions are fixed in `requirements.lock`. To use the task API or live m
 
 ### Put it online
 
-[`render.yaml`](render.yaml) runs the app on [Render](https://render.com)'s free plan, so your computer can be off. It is Mock only and never stores a model key.
+A Mock-only copy is online at [agenthelm.onrender.com](https://agenthelm.onrender.com). [`render.yaml`](render.yaml) runs the app on [Render](https://render.com)'s free plan, so your computer can be off. It is Mock only and never stores a model key.
 
 1. Create a free Postgres database, for example at [Neon](https://neon.com), and copy its address (`postgresql://...`). Treat the address like a password.
 2. In Render, choose **New > Blueprint**, pick this repository, and paste the address for `AGENTHELM_DATABASE_URL`.

@@ -214,6 +214,10 @@ pre:empty { display: none; }
 .login .secret input { padding-right: 4rem; }
 .secret button { position: absolute; right: 0.3rem; top: 50%; transform: translateY(-50%); min-height: 2rem; padding: 0 0.6rem; border: 0; border-radius: 6px; background: none; color: var(--soft); }
 .secret button:hover { color: var(--ink); }
+a.button { color: var(--ink); text-decoration: none; }
+.install { margin-bottom: 0.9rem; }
+/* The installed app has a real title bar. */
+@media (display-mode: standalone) { .titlebar { display: none; } }
 
 /* The demo page. */
 #run > .note { max-width: 60rem; }

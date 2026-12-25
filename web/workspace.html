@@ -4,9 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentHelm</title>
+<meta name="theme-color" content="#261a2c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/app-180.png">
 <link rel="icon" href="/static/logo-64.png">
 <link rel="stylesheet" href="/static/workspace.css">
 <script src="/static/common.js" defer></script>
+<script src="/static/install.js" defer></script>
 <script src="/static/workspace.js" defer></script>
 <script src="/static/pages.js" defer></script>
 </head>
@@ -30,6 +34,7 @@
         <button type="button" data-page="evaluator"><svg><use href="/static/icons.svg#evaluator"/></svg>Evaluator</button>
         <button type="button" data-page="settings"><svg><use href="/static/icons.svg#settings"/></svg>Settings</button>
       </nav>
+      <button type="button" class="button new install" data-install hidden><svg><use href="/static/icons.svg#install"/></svg>Install the app</button>
       <h2 class="recent-title">Recent runs</h2>
       <ul class="recent" id="recent"></ul>
     </div>

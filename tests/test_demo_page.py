@@ -181,7 +181,7 @@ def test_the_page_gets_its_examples_from_the_server():
 
 def test_every_page_uses_the_same_design():
     pages = {path.name: path.read_text(encoding="utf-8") for path in WEB.glob("*.html")}
-    assert set(pages) == {"index.html", "login.html", "workspace.html"}
+    assert set(pages) == {"index.html", "login.html", "offline.html", "workspace.html"}
     for text in pages.values():
         assert text.count('rel="stylesheet"') == 1
         assert "/static/workspace.css" in text

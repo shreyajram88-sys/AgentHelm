@@ -4,8 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in - AgentHelm</title>
+<meta name="theme-color" content="#261a2c">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/app-180.png">
 <link rel="icon" href="/static/logo-64.png">
 <link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/install.js" defer></script>
 <script src="/static/login.js" defer></script>
 </head>
 <body class="login">
@@ -26,7 +30,11 @@
     <button type="submit" class="button primary" id="send">Sign in</button>
   </form>
   <p id="switch-row" hidden><span id="switch-text">New here?</span> <button type="button" class="link" id="switch">Create an account</button></p>
-  <p class="aside"><a href="/try">Try the demo without an account</a></p>
+  <div class="aside">
+    <p><a href="/try">Try the demo without an account</a></p>
+    <button type="button" class="link" data-install hidden>Install the app</button>
+    <p class="note" data-install-apple hidden>To install the app, tap Share in Safari, then Add to Home Screen.</p>
+  </div>
 </main>
 </body>
 </html>

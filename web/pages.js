@@ -116,6 +116,18 @@ function ownerCard() {
     });
 }
 
+function installCard() {
+  const card = make("section", "card");
+  const text = make("p", "", installer.text());
+  text.dataset.installText = "";
+  const install = make("button", "button", "Install the app");
+  install.type = "button";
+  install.dataset.install = "";
+  install.hidden = !installer.prompt;
+  card.append(make("h2", "", "App on this device"), text, install);
+  return card;
+}
+
 function accountCards() {
   const cards = [];
   const old = secretField("Current password", "current-password");
@@ -279,7 +291,7 @@ const PAGES = {
     const live = liveCard();
     live.id = "live-card";
     live.tabIndex = -1;
-    return [live, card, ...accountCards(), about, ...(session.can_unlock_live ? [ownerCard()] : [])];
+    return [live, card, installCard(), ...accountCards(), about, ...(session.can_unlock_live ? [ownerCard()] : [])];
   } },
 };
 
