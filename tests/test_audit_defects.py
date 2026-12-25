@@ -28,6 +28,30 @@ def test_analysis_may_spell_tradeoff_any_common_way(run_live, term):
     assert run_live(llm)["status"] == "completed"
 
 
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "| Study | Result |\n|---|---|\n"
+        f"| Cooper 2023, DOI: {REAL_DOI} | 223.71 vs 222.58, p > 0.05 |",
+        f"The only usable study found no significant change (doi:{REAL_DOI}).",
+    ],
+)
+def test_analysis_of_cited_papers_is_judged_by_the_reviewer_not_by_one_word(run_live, draft):
+    """A live run failed on 2026-12-25 because a good table never said "compare"."""
+    plan = [planned("r1", "research"), planned("a1", "analysis", ["r1"])]
+    llm = ScriptedLLM(plan, analysis=draft)
+    result = run_live(llm)
+    assert result["status"] == "completed"
+    assert llm.calls.count("analysis") == 1
+
+
+def test_analysis_without_papers_or_comparison_is_sent_back(run_live):
+    llm = ScriptedLLM([planned("a1", "analysis")], analysis="Both options were considered here.")
+    result = run_live(llm)
+    assert result["status"] == "failed"
+    assert "comparison" in result["reviewer_feedback"][0].feedback
+
+
 def test_planner_cannot_mark_its_own_tasks_completed(run_live):
     plan = [
         planned("r1", "research", status="completed", retry_count=2),

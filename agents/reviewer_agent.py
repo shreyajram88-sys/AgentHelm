@@ -15,7 +15,13 @@ from agents.prompting import (
     subtask_view,
 )
 from llm.base import LLMProvider, json_object_in
-from orchestration.claims import numbers_message, unsupported_numbers, wording_problem
+from orchestration.claims import (
+    DOI,
+    numbers_message,
+    plain,
+    unsupported_numbers,
+    wording_problem,
+)
 from orchestration.grounding import claims_to_check, unsupported_dois
 from orchestration.state import AgentOutput, ReviewerDecision, ReviewFeedback, Subtask
 
@@ -99,8 +105,11 @@ class ReviewerAgent:
             "mock" in content.lower() or output.sources
         ):
             incomplete_reasons.append("Research output needs source provenance or a mock label")
-        if subtask.assigned_specialist.value == "analysis" and not re.search(
-            r"compar|trade\W?off|advantage", content, re.IGNORECASE
+        # Work that cites a paper is judged by the model below, whatever words it uses.
+        if (
+            subtask.assigned_specialist.value == "analysis"
+            and not DOI.search(plain(content))
+            and not re.search(r"compar|trade\W?off|advantage", content, re.IGNORECASE)
         ):
             incomplete_reasons.append("Analysis output needs a comparison or tradeoff")
         if subtask.assigned_specialist.value == "writing" and not any(

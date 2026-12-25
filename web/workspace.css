@@ -239,6 +239,7 @@ a.link { color: var(--ink); }
 
 .sample { margin: 1.2rem 1.2rem 0; padding: 0.7rem 1rem; border: 1px solid var(--amber); border-radius: 8px; background: rgb(240 184 102 / 0.12); }
 dialog .sample { margin: 0.8rem 0; }
+.sample:not([hidden]) ~ .decision { margin-top: 1.2rem; }
 
 .steps { display: grid; gap: 0.7rem; margin-top: 0.9rem; padding-left: 1.3rem; list-style: decimal; }
 .steps pre { margin: 0.5rem 0; padding: 0.7rem 0.9rem; border-radius: 8px; background: var(--field); user-select: all; }
