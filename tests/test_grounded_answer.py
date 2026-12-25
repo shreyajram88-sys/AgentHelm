@@ -181,3 +181,16 @@ def test_agent_sources_may_be_given_as_plain_dois(run_live):
 def test_naming_a_title_without_its_doi_is_not_a_citation(run_live):
     result, _ = run(run_live, "See Small models pass an examination for proof.")
     assert result["error_category"] == "uncited_answer"
+
+
+def test_everyone_must_mark_judgement_and_not_rank_papers(run_live):
+    _, llm = run(run_live)
+    for messages in llm.messages[1:]:
+        assert "Our assessment:" in messages[0][1]
+        assert "Never rank papers" in messages[0][1]
+
+
+def test_reviewer_is_told_which_unmarked_additions_to_reject(run_live):
+    _, llm = run(run_live)
+    for messages in messages_for(llm, "reviewer"):
+        assert "technical detail, benefit, limitation or ranking" in messages[0][1]

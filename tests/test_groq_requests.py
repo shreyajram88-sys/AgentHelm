@@ -5,6 +5,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from pydantic import BaseModel
 
 import agents.supervisor
 from app.config import Settings
@@ -37,8 +38,15 @@ REPLIES = {
         ]
     },
     "ReviewDraft": {"decision": "APPROVED", "feedback": "ok", "missing_items": []},
-    "FinalResponse": {"final_response": f"Done ({REAL_DOI})."},
+    "Answer": {"text": "Done."},
 }
+FINAL = f'## Summary\n\n| Paper | Result |\n|---|---|\n| "Real" | Fewer errors ({REAL_DOI}) |'
+
+
+class Answer(BaseModel):
+    text: str
+
+
 AGENT_REPLY = {"content": "# Report: a comparison of the evidence", "sources": []}
 
 
@@ -80,7 +88,9 @@ class FakeGroq:
 
     def completion(self, request):
         response_format = request.get("response_format", {}).get("json_schema", {})
-        content = json.dumps(REPLIES.get(response_format.get("name"), AGENT_REPLY))
+        content = FINAL
+        if response_format:
+            content = json.dumps(REPLIES.get(response_format["name"], AGENT_REPLY))
         if self.finish_reason == "length":
             content = content[:10]
         message = {"role": "assistant", "content": content}
@@ -129,24 +139,27 @@ def assert_strict(schema):
         assert_strict(child)
 
 
-def test_every_request_in_a_run_uses_a_strict_supported_schema(groq, monkeypatch):
+def test_all_but_the_final_request_use_a_strict_supported_schema(groq, monkeypatch):
     monkeypatch.setattr(agents.supervisor, "create_research_provider", lambda _: StubResearch())
     settings = settings_for(groq)
     result = build_workflow(settings, build_default_registry(settings)).run("Investigate")
     assert result["status"] == "completed"
     assert len(groq.requests) == 8
-    for request in groq.requests:
+    # A long formatted answer often broke the JSON format, so it is requested as plain text.
+    assert "response_format" not in groq.requests[-1]
+    assert result["final_response"].startswith(FINAL)
+    for request in groq.requests[:-1]:
         response_format = request["response_format"]["json_schema"]
         assert response_format["strict"] is True
         assert_strict(response_format["schema"])
     assert all(call.total_tokens == 10 for call in result["llm_executions"])
 
 
-def generate_final(settings):
+def generate_answer(settings, response_schema=Answer):
     return create_llm_provider(settings).generate(
         [("human", "hi")],
         agent_name="supervisor",
-        response_schema=agents.supervisor.FinalResponse,
+        response_schema=response_schema,
     )
 
 
@@ -154,8 +167,9 @@ def test_real_client_waits_for_a_rate_limit(groq, monkeypatch):
     sleeps = []
     monkeypatch.setattr("llm.providers.langchain_compatible.time.sleep", sleeps.append)
     groq.rate_limits = 1
-    result = generate_final(settings_for(groq))
-    assert result.content.final_response == f"Done ({REAL_DOI})."
+    # The replaced sleep does not advance the clock, so local pacing would wait again.
+    result = generate_answer(settings_for(groq, groq_tokens_per_minute=0))
+    assert result.content.text == "Done."
     assert 7 in sleeps
     assert result.metadata.rate_limit_wait_seconds == 7
 
@@ -163,16 +177,24 @@ def test_real_client_waits_for_a_rate_limit(groq, monkeypatch):
 def test_reply_cut_off_by_the_token_limit_is_identified(groq):
     groq.finish_reason = "length"
     with pytest.raises(LLMExecutionError) as raised:
-        generate_final(settings_for(groq))
+        generate_answer(settings_for(groq))
     assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE
     assert raised.value.metadata.provider_code == "finish_length"
 
 
+def test_plain_text_reply_cut_off_by_the_token_limit_is_not_accepted(groq):
+    groq.finish_reason = "length"
+    with pytest.raises(LLMExecutionError) as raised:
+        generate_answer(settings_for(groq), response_schema=None)
+    assert raised.value.metadata.provider_code == "finish_length"
+    assert len(groq.requests) == 2
+
+
 def test_invalid_reply_is_retried_once_asking_for_a_shorter_one(groq):
     groq.invalid_replies = 1
-    result = generate_final(settings_for(groq))
+    result = generate_answer(settings_for(groq))
     first, second = [request["messages"] for request in groq.requests]
-    assert result.content.final_response == f"Done ({REAL_DOI})."
+    assert result.content.text == "Done."
     assert result.metadata.retry_count == 1
     assert second[: len(first)] == first
     assert "shorter" in second[-1]["content"]
@@ -181,7 +203,7 @@ def test_invalid_reply_is_retried_once_asking_for_a_shorter_one(groq):
 def test_invalid_replies_are_not_retried_more_than_once(groq):
     groq.invalid_replies = 5
     with pytest.raises(LLMExecutionError) as raised:
-        generate_final(settings_for(groq))
+        generate_answer(settings_for(groq))
     assert len(groq.requests) == 2
     assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE
     assert raised.value.metadata.provider_code == "json_validate_failed"
@@ -190,14 +212,14 @@ def test_invalid_replies_are_not_retried_more_than_once(groq):
 def test_invalid_reply_is_not_retried_when_retries_are_off(groq):
     groq.invalid_replies = 1
     with pytest.raises(LLMExecutionError):
-        generate_final(settings_for(groq, llm_max_retries=0))
+        generate_answer(settings_for(groq, llm_max_retries=0))
     assert len(groq.requests) == 1
 
 
 def test_cut_off_reply_is_also_retried_once(groq):
     groq.finish_reason = "length"
     with pytest.raises(LLMExecutionError):
-        generate_final(settings_for(groq))
+        generate_answer(settings_for(groq))
     assert len(groq.requests) == 2
 
 
@@ -205,13 +227,13 @@ def test_cut_off_reply_is_also_retried_once(groq):
     ("model", "expected"), [("openai/gpt-oss-120b", "low"), ("another-model", None)]
 )
 def test_reasoning_effort_is_sent_only_to_models_that_support_it(groq, model, expected):
-    generate_final(settings_for(groq, groq_model=model))
+    generate_answer(settings_for(groq, groq_model=model))
     assert groq.requests[0].get("reasoning_effort") == expected
 
 
 def test_largest_prompt_and_reply_fit_the_free_tokens_per_minute_limit(groq):
     settings = settings_for(groq)
-    generate_final(settings)
+    generate_answer(settings)
     reply_limit = groq.requests[0]["max_completion_tokens"]
     assert reply_limit >= 4096
     assert reply_limit + settings.llm_max_prompt_tokens <= 8000

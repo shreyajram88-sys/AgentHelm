@@ -236,3 +236,13 @@ def test_truncated_structured_response_is_identified():
         provider_for(Client()).generate([], agent_name="writing", response_schema=EchoSchema)
     assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE
     assert raised.value.metadata.provider_code == "finish_length"
+
+
+def test_blank_plain_text_reply_is_rejected():
+    class Client:
+        def invoke(self, messages):
+            return SimpleNamespace(content="  \n")
+
+    with pytest.raises(LLMExecutionError) as raised:
+        provider_for(Client()).generate([], agent_name="supervisor")
+    assert raised.value.category == LLMErrorCategory.MALFORMED_RESPONSE

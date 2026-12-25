@@ -2,8 +2,6 @@
 
 from typing import Any
 
-from pydantic import BaseModel
-
 from agents.analysis_agent import AnalysisAgent
 from agents.prompting import (
     EVIDENCE_RULES,
@@ -22,10 +20,6 @@ from orchestration.state import AgentOutput, ExecutionPlan, Specialist
 from orchestration.task_decomposer import TaskDecomposer
 from research.factory import create_research_provider
 from tools.registry import ToolRegistry
-
-
-class FinalResponse(BaseModel):
-    final_response: str
 
 
 class SupervisorAgent:
@@ -113,10 +107,10 @@ class SupervisorAgent:
                 *([("system", correction)] if correction else []),
             ],
             agent_name=self.name,
-            response_schema=FinalResponse,
-            mock_response={"final_response": fallback},
+            # Plain text: long formatted answers often failed the provider's JSON check.
+            mock_response=fallback,
         )
-        return response.content.final_response, response.metadata
+        return response.content, response.metadata
 
     def synthesize(self, outputs: list[AgentOutput], original_request: str) -> str:
         """Compatibility wrapper returning only the final text."""

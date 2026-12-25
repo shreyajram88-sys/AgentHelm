@@ -20,7 +20,9 @@ def test_abstract_mentioning_incomplete_does_not_fail_review(run_live):
     assert result["retry_count"] == 0
 
 
-@pytest.mark.parametrize("term", ["trade-offs", "trade\u2011offs", "trade offs", "tradeoffs"])
+@pytest.mark.parametrize(
+    "term", ["trade-offs", "trade\u2011offs", "trade offs", "tradeoffs", "Comparative"]
+)
 def test_analysis_may_spell_tradeoff_any_common_way(run_live, term):
     llm = ScriptedLLM([planned("a1", "analysis")], analysis=f"The {term} of each option differ.")
     assert run_live(llm)["status"] == "completed"

@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     llm_retry_max_seconds: float = Field(default=4.0, gt=0, le=30)
     # Longest total time one call may wait for provider rate limits; 0 disables waiting.
     llm_rate_limit_max_wait_seconds: float = Field(default=90.0, ge=0, le=600)
+    # Groq's published free-tier limit for gpt-oss-120b; requests are paced to it. 0 disables.
+    groq_tokens_per_minute: int = Field(default=8000, ge=0)
     structured_output_method: Literal["function_calling", "json_schema", "json_mode"] = (
         "json_schema"
     )

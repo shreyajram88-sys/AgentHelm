@@ -58,19 +58,17 @@ class ScriptedLLM:
     def generate(self, messages, *, agent_name, response_schema=None, mock_response=None):
         self.calls.append(agent_name)
         self.messages.append(messages)
+        metadata = LLMExecutionMetadata(provider="stub", model="stub", agent_name=agent_name)
+        if response_schema is None:  # Only the final answer is requested as plain text.
+            return LLMResult(content=self.final_for(messages[1][1]), metadata=metadata)
         if response_schema.__name__ == "ReviewDraft" and self.reviews:
             self.replies["ReviewDraft"] = self.reviews.pop(0)
         reply = self.replies.get(response_schema.__name__)
-        if response_schema.__name__ == "FinalResponse":
-            reply = {"final_response": self.final_for(messages[1][1])}
         if reply is None and agent_name == "research":
             reply = self.research
         if reply is None:
             reply = {"content": self.analysis if agent_name == "analysis" else self.report}
-        return LLMResult(
-            content=response_schema.model_validate(reply),
-            metadata=LLMExecutionMetadata(provider="stub", model="stub", agent_name=agent_name),
-        )
+        return LLMResult(content=response_schema.model_validate(reply), metadata=metadata)
 
     def final_for(self, payload):
         if self.finals:

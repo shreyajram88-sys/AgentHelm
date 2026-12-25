@@ -31,7 +31,8 @@ VIEW_NOTES = (
 EVIDENCE_RULES = (
     "State a paper's methods or findings only as its abstract does. If its abstract is not "
     "available, give only its title and say its findings are unknown; never infer its methods or "
-    "results from the title."
+    "results from the title. Never rank papers or combine their results into a conclusion no "
+    "abstract states. Start any sentence of your own judgement with 'Our assessment:'."
 )
 
 

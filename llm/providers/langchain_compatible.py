@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from llm.base import LLMExecutionMetadata, LLMResult
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
+from llm.pacing import ASSUMED_REPLY_TOKENS, TokenBudget
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 CHARS_PER_TOKEN = 4  # Rough estimate; avoids downloading a model-specific tokenizer.
@@ -24,6 +25,10 @@ SHORTER_REPLY_NOTE = (
     "shorter: at most 400 words in total, keeping only the most important points."
 )
 logger = logging.getLogger(__name__)
+
+
+def _estimated_tokens(messages: Sequence[Any]) -> float:
+    return sum(len(text) for _, text in messages) / CHARS_PER_TOKEN
 
 
 def classify_provider_error(error: Exception) -> tuple[LLMErrorCategory, bool]:
@@ -105,6 +110,7 @@ class LangChainCompatibleProvider:
         retry_max_seconds: float,
         max_prompt_tokens: int | None = None,
         rate_limit_max_wait_seconds: float = 0,
+        tokens_per_minute: int = 0,
     ) -> None:
         self.provider_name = provider_name
         self.model_name = model_name
@@ -115,6 +121,7 @@ class LangChainCompatibleProvider:
         self.retry_max_seconds = retry_max_seconds
         self.max_prompt_tokens = max_prompt_tokens
         self.rate_limit_max_wait_seconds = rate_limit_max_wait_seconds
+        self.budget = TokenBudget(tokens_per_minute) if tokens_per_minute else None
 
     def generate(
         self,
@@ -136,6 +143,8 @@ class LangChainCompatibleProvider:
             requested_wait = None
             try:
                 self._check_prompt_size(messages)
+                prompt_tokens = _estimated_tokens(attempt_messages)
+                waited += self._pace(prompt_tokens, agent_name, waited)
                 content, raw = self._invoke(attempt_messages, response_schema)
                 metadata = self._metadata(
                     raw,
@@ -147,6 +156,8 @@ class LangChainCompatibleProvider:
                     None,
                 )
                 metadata.rate_limit_wait_seconds = waited
+                if self.budget:
+                    self.budget.spend(metadata.total_tokens or prompt_tokens + ASSUMED_REPLY_TOKENS)
                 logger.info(
                     "LLM request completed",
                     extra=self._log_fields(metadata),
@@ -160,6 +171,11 @@ class LangChainCompatibleProvider:
                 details = safe_error_details(exc)
                 if category == LLMErrorCategory.RATE_LIMIT:
                     requested_wait = requested_wait_seconds(exc)
+
+            if self.budget and requested_wait is not None:
+                self.budget.refused(prompt_tokens, requested_wait)
+            elif self.budget and details["provider_code"] in UNUSABLE_REPLY_CODES:
+                self.budget.spend(prompt_tokens + ASSUMED_REPLY_TOKENS)
 
             if requested_wait is not None and self.rate_limit_max_wait_seconds > 0:
                 # The provider named a delay, so guessing a shorter one would only fail again.
@@ -237,11 +253,28 @@ class LangChainCompatibleProvider:
             logger.error("LLM request failed", extra=self._log_fields(metadata))
             raise LLMExecutionError(category, retryable=retryable, metadata=metadata) from None
 
+    def _pace(self, prompt_tokens: float, agent_name: str, waited: float) -> float:
+        """Hold back a request that would be refused; refusals may count towards daily limits."""
+        wait = self.budget.wait_for(prompt_tokens) if self.budget else 0.0
+        # Beyond the cap, let the provider decide: the local figure is only an estimate.
+        if wait < 0.05 or waited + wait > self.rate_limit_max_wait_seconds:
+            return 0.0
+        logger.info(
+            "Waiting for the per-minute token limit before sending",
+            extra={
+                "provider": self.provider_name,
+                "model": self.model_name,
+                "agent_name": agent_name,
+                "wait_seconds": round(wait, 1),
+            },
+        )
+        time.sleep(wait)
+        return wait
+
     def _check_prompt_size(self, messages: Sequence[Any]) -> None:
         if self.max_prompt_tokens is None:
             return
-        characters = sum(len(text) for _, text in messages)
-        if characters / CHARS_PER_TOKEN > self.max_prompt_tokens:
+        if _estimated_tokens(messages) > self.max_prompt_tokens:
             raise LLMExecutionError(
                 LLMErrorCategory.TOKEN_LIMIT, provider_code="local_prompt_limit"
             )
@@ -252,6 +285,12 @@ class LangChainCompatibleProvider:
         if response_schema is None:
             raw = self.client.invoke(messages)
             content = getattr(raw, "content", raw)
+            reason = (getattr(raw, "response_metadata", None) or {}).get("finish_reason")
+            if reason == "length" or (isinstance(content, str) and not content.strip()):
+                raise LLMExecutionError(
+                    LLMErrorCategory.MALFORMED_RESPONSE,
+                    provider_code=f"finish_{reason}" if reason else None,
+                )
             return content, raw
 
         runnable = self.client.with_structured_output(
