@@ -1,5 +1,6 @@
 """Provider-neutral LLM request/response contract."""
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar
@@ -7,6 +8,14 @@ from typing import Any, Protocol, TypeVar
 from pydantic import BaseModel, Field
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
+
+
+def json_object_in(text: str) -> dict[str, Any]:
+    """Return the first JSON object in ``text``, ignoring anything around it."""
+    start = text.find("{")
+    if start < 0:
+        raise ValueError("The reply contains no JSON object")
+    return json.JSONDecoder().raw_decode(text, start)[0]
 
 
 class LLMExecutionMetadata(BaseModel):

@@ -12,8 +12,14 @@ _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>\[\]]+", re.IGNORECASE)
 # Decimals and percentages, except inside names such as GPT-3.5.
 _NUMBER = re.compile(r"(?<![\w.,-])(\d+(?:[.,]\d+)*)(?=(\s*%)?)(?![\w-])")
 _HEADING_NUMBER = re.compile(r"^[\s#*]*\d+(?:\.\d+)+\b", re.MULTILINE)
+_STRONG = re.compile(
+    r"\b(?:the (?:most|only|highest|strongest)|best|superior|outperform\w*|prove[sn]?|always|never"
+    r"|guarantee\w*|eliminat\w*)\b",
+    re.IGNORECASE,
+)
+_MAX_CLAIMS = 5
+_MAX_CLAIM_CHARS = 160
 _DOI_URL = re.compile(r"^https?://(?:dx\.)?doi\.org/", re.IGNORECASE)
-
 
 
 def _plain(text: str) -> str:
@@ -49,6 +55,36 @@ def unsupported_numbers(text: str, papers: list[dict[str, Any]], user_request: s
     prose = _HEADING_NUMBER.sub(" ", _DOI.sub(" ", _plain(text)))
     found = (match[1] for match in _NUMBER.finditer(prose) if "." in match[1] or match[2])
     return list(dict.fromkeys(number for number in found if number not in supported))
+
+
+def _word_stems(text: str) -> list[str]:
+    return [word[:6] for word in re.findall(r"[a-z]{5,}", _plain(text).casefold())]
+
+
+def claims_to_check(text: str, papers: list[dict[str, Any]]) -> list[str]:
+    """Point a reviewer to sentences with strong wording or details the abstracts lack.
+
+    Only a hint: it compares words, not meaning, so it both misses and over-reports claims.
+    """
+    known_text = " ".join(f"{p.get('title') or ''} {p.get('abstract') or ''}" for p in papers)
+    known = set(_word_stems(known_text))
+    scored = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", _DOI.sub("", text)):
+        sentence = sentence.strip(" -*>|\t")
+        if sentence.startswith("#") or sentence.casefold().startswith("our assessment"):
+            continue
+        stems = _word_stems(sentence)
+        new = [stem for stem in stems if stem not in known]
+        strong = any(
+            m[0].casefold() not in known_text.casefold() for m in _STRONG.finditer(sentence)
+        )
+        if strong or (len(new) >= 3 and len(new) * 2 >= len(stems)):
+            scored.append((not strong, -len(new) / max(len(stems), 1), sentence))
+    scored.sort(key=lambda item: item[:2])
+    return [
+        s if len(s) <= _MAX_CLAIM_CHARS else s[:_MAX_CLAIM_CHARS] + " [truncated]"
+        for *_, s in scored[:_MAX_CLAIMS]
+    ]
 
 
 def numbers_message(numbers: list[str]) -> str:

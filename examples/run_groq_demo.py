@@ -4,7 +4,7 @@ import argparse
 
 from app.config import Settings
 from app.logging_config import configure_logging
-from orchestration.graph import build_workflow
+from orchestration.graph import RunNotResumable, build_workflow
 from tools.registry import build_default_registry
 
 
@@ -13,7 +13,10 @@ def main() -> None:
     parser.add_argument(
         "--live", action="store_true", help="send requests using configured live Groq settings"
     )
+    parser.add_argument("--resume", metavar="TASK_ID", help="continue a saved live run")
     args = parser.parse_args()
+    if args.resume and not args.live:
+        parser.error("--resume needs --live, because only live runs are saved")
     if args.live:
         settings = Settings()
         if settings.mock_mode or settings.llm_provider != "groq":
@@ -23,12 +26,19 @@ def main() -> None:
 
     configure_logging("INFO")
     runtime = build_workflow(settings, build_default_registry(settings))
-    result = runtime.run(
-        "Research approaches to improving LLM application reliability, compare them, "
-        "and prepare a technical summary."
-    )
+    if args.resume:
+        try:
+            result = runtime.resume(args.resume)
+        except (KeyError, RunNotResumable):
+            raise SystemExit("That run is unknown, still running, or already completed.") from None
+    else:
+        result = runtime.run(
+            "Research approaches to improving LLM application reliability, compare them, "
+            "and prepare a technical summary."
+        )
     if result["status"] != "completed":
-        raise SystemExit(f"Workflow failed: {result.get('error')}")
+        hint = f" Continue with --live --resume {result['task_id']}" if args.live else ""
+        raise SystemExit(f"Workflow failed: {result.get('error')}{hint}")
     print(result["final_response"])
     print(f"Completed with {len(result.get('llm_executions', []))} model steps.")
 

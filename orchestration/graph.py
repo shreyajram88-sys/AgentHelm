@@ -1,6 +1,7 @@
 """LangGraph workflow nodes, routing, and synchronous runtime facade."""
 
 import logging
+import threading
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -14,6 +15,7 @@ from llm.factory import create_llm_provider
 from orchestration.grounding import citation_problem, with_references
 from orchestration.retry import retries_exhausted
 from orchestration.routing import next_ready_task
+from orchestration.run_store import RunStore
 from orchestration.state import (
     AgentOutput,
     ExecutionPlan,
@@ -31,6 +33,14 @@ from tools.registry import ToolRegistry
 logger = logging.getLogger(__name__)
 
 
+class RunNotResumable(RuntimeError):
+    """The run is already completed or still running."""
+
+
+def _request_count(state: WorkflowState) -> int:
+    return sum(1 + call.retry_count for call in state.get("llm_executions", []))
+
+
 class WorkflowRuntime:
     """Invokes the compiled graph and retains task snapshots for the basic API."""
 
@@ -38,18 +48,73 @@ class WorkflowRuntime:
         self.graph = graph
         self.settings = settings
         self.tasks: dict[str, WorkflowState] = {}
+        saves = settings.run_store_dir and not settings.mock_mode
+        self.store = RunStore(settings.run_store_dir) if saves else None
+        self._active: set[str] = set()
+        self._lock = threading.Lock()
 
     def run(self, request: str, task_id: str | None = None) -> WorkflowState:
         state = new_workflow_state(request, task_id)
-        config = {"configurable": {"thread_id": state["task_id"]}}
-        self.tasks[state["task_id"]] = state
-        result = self.graph.invoke(state, config=config)
-        self.tasks[state["task_id"]] = result
-        return result
+        self._claim(state["task_id"])
+        return self._execute(state)
+
+    def resume(self, task_id: str) -> WorkflowState:
+        """Continue a failed or interrupted run, keeping every approved step."""
+        self._claim(task_id)
+        try:
+            state = self.get_task(task_id)
+            if state is None:
+                raise KeyError(task_id)
+            if state["status"] == "completed":
+                raise RunNotResumable("The run is already completed.")
+            planned = state.get("metadata", {}).get("plan_validated", False)
+            state = {
+                **state,
+                "status": "planned" if planned else "received",
+                "plan": state["plan"] if planned else None,
+                "subtasks": [
+                    task
+                    if task.status == TaskStatus.COMPLETED
+                    else task.model_copy(update={"status": TaskStatus.PENDING})
+                    for task in (state["subtasks"] if planned else [])
+                ],
+                "error": None,
+                "error_category": None,
+                "metadata": {
+                    **state.get("metadata", {}),
+                    "requests_before_resume": _request_count(state),
+                },
+            }
+        except BaseException:
+            self._release(task_id)
+            raise
+        return self._execute(state)
+
+    def _claim(self, task_id: str) -> None:
+        with self._lock:
+            if task_id in self._active:
+                raise RunNotResumable("The run is still in progress.")
+            self._active.add(task_id)
+
+    def _release(self, task_id: str) -> None:
+        with self._lock:
+            self._active.discard(task_id)
+
+    def _execute(self, state: WorkflowState) -> WorkflowState:
+        """Run a claimed task, keeping a snapshot after every step."""
+        task_id = state["task_id"]
+        config = {"configurable": {"thread_id": task_id}}
+        try:
+            for snapshot in self.graph.stream(state, config=config, stream_mode="values"):
+                self.tasks[task_id] = snapshot
+                if self.store:
+                    self.store.save(snapshot)
+            return self.tasks[task_id]
+        finally:
+            self._release(task_id)
 
     def get_task(self, task_id: str) -> WorkflowState | None:
-        return self.tasks.get(task_id)
-
+        return self.tasks.get(task_id) or (self.store.load(task_id) if self.store else None)
 
 
 def _papers_from(outputs: list[AgentOutput], task_ids: set[str]) -> list[dict[str, Any]]:
@@ -86,6 +151,8 @@ def build_workflow(
     builder = StateGraph(WorkflowState)
 
     def plan_node(state: WorkflowState) -> dict[str, Any]:
+        if state.get("plan") is not None:
+            return {}  # Resumed: the plan and its finished tasks are kept.
         try:
             plan, llm_metadata = supervisor.plan_with_metadata(state["user_request"])
             return {
@@ -118,7 +185,7 @@ def build_workflow(
             }
 
     def validate_plan_node(state: WorkflowState) -> dict[str, Any]:
-        if state.get("status") == "failed":
+        if state.get("status") == "failed" or state["metadata"].get("plan_validated"):
             return {}
         try:
             plan = ExecutionPlan.model_validate(state.get("plan"))
@@ -159,7 +226,7 @@ def build_workflow(
             if all_complete:
                 return {"status": "ready_for_synthesis", "current_subtask_id": ""}
             return {"status": "failed", "error": "No ready task; dependencies are unresolved."}
-        requests = sum(1 + call.retry_count for call in state.get("llm_executions", []))
+        requests = _request_count(state) - state["metadata"].get("requests_before_resume", 0)
         if requests >= settings.max_llm_requests_per_run and not settings.mock_mode:
             return {
                 "status": "failed",

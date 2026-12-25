@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     max_retries: int = Field(default=2, ge=0, le=5)
     # Stops one run from using up a daily provider allowance; checked before each task.
     max_llm_requests_per_run: int = Field(default=40, ge=1)
+    # Live runs are saved here after every step so they can be resumed; empty turns it off.
+    run_store_dir: str = "runs"
     max_plan_tasks: int = Field(default=6, ge=1, le=20)
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
 

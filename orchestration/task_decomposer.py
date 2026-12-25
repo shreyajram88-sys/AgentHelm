@@ -1,11 +1,11 @@
 """Turns requests into dependency-checked plans."""
 
 from datetime import date
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field
 
-from llm.base import LLMExecutionMetadata, LLMProvider
+from llm.base import LLMExecutionMetadata, LLMProvider, json_object_in
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
 from llm.factory import create_llm_provider
 from orchestration.state import ExecutionPlan, PlannedTask, Specialist, Subtask
@@ -16,6 +16,18 @@ class PlanDraft(BaseModel):
     subtasks: list[PlannedTask]
     missing_information: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
+
+    plain_text_note: ClassVar[str] = (
+        'Reply again with only one JSON object of this form: {"subtasks": [{"task_id": "T1", '
+        '"description": "...", "assigned_specialist": "research, analysis or writing", '
+        '"required_inputs": [], "search_query": "...", "expected_output": "...", '
+        '"assignment_reason": "...", "dependencies": []}], "missing_information": [], '
+        '"assumptions": []}'
+    )
+
+    @classmethod
+    def from_plain_text(cls, text: str) -> "PlanDraft":
+        return cls.model_validate(json_object_in(text))
 
 
 class TaskDecomposer:

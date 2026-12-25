@@ -7,6 +7,11 @@ from tests.stubs import StubResearch
 from tools.registry import build_default_registry
 
 
+@pytest.fixture(autouse=True)
+def runs_are_saved_outside_the_project(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENTHELM_RUN_STORE_DIR", str(tmp_path / "runs"))
+
+
 @pytest.fixture
 def settings() -> Settings:
     return Settings(mock_mode=True)

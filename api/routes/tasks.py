@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from api.schemas.task import TaskDetailResponse, TaskRequest, TaskResponse
 from app.dependencies import get_runtime
-from orchestration.graph import WorkflowRuntime
+from orchestration.graph import RunNotResumable, WorkflowRuntime
+from orchestration.state import WorkflowState
 
 router = APIRouter(tags=["tasks"])
 
@@ -44,6 +45,26 @@ def create_task(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Workflow execution failed") from exc
+    return _task_response(result, configured_mode)
+
+
+@router.post("/tasks/{task_id}/resume", response_model=TaskResponse)
+def resume_task(
+    task_id: str, runtime: Annotated[WorkflowRuntime, Depends(get_runtime)]
+) -> TaskResponse:
+    """Continue a failed or interrupted run from its last approved step."""
+    try:
+        result = runtime.resume(task_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Task not found") from exc
+    except RunNotResumable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Workflow execution failed") from exc
+    return _task_response(result, "mock" if runtime.settings.mock_mode else "live")
+
+
+def _task_response(result: WorkflowState, configured_mode: str) -> TaskResponse:
     if result["status"] == "failed":
         category = result.get("error_category")
         status_code = _PROVIDER_ERROR_STATUS.get(category, 500)
@@ -82,9 +103,7 @@ def get_task(
         error_category=result.get("error_category"),
         plan=[item.model_dump(mode="json") for item in plan],
         plan_diagnostics={
-            "missing_information": result["plan"].missing_information
-            if result.get("plan")
-            else [],
+            "missing_information": result["plan"].missing_information if result.get("plan") else [],
             "assumptions": result["plan"].assumptions if result.get("plan") else [],
         },
         agent_outputs=[item.model_dump(mode="json") for item in result.get("agent_outputs", [])],

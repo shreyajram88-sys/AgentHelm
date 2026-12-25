@@ -25,8 +25,7 @@ SHORTER_REPLY_NOTE = (
     "shorter: at most 400 words in total, keeping only the most important points."
 )
 PLAIN_REPLY_NOTE = (
-    "Your previous reply did not match the required JSON format. Reply again as plain text, not "
-    "JSON, giving only the content itself in at most 600 words."
+    "Reply again as plain text, not JSON, giving only the content itself in at most 600 words."
 )
 logger = logging.getLogger(__name__)
 
@@ -225,7 +224,10 @@ class LangChainCompatibleProvider:
                 shorter_retries = 1
                 note = SHORTER_REPLY_NOTE
                 if from_plain_text and details["provider_code"] == "json_validate_failed":
-                    attempt_schema, note = None, PLAIN_REPLY_NOTE
+                    attempt_schema = None
+                    note = "Your previous reply did not match the required JSON format. " + getattr(
+                        response_schema, "plain_text_note", PLAIN_REPLY_NOTE
+                    )
                 attempt_messages = [*messages, ("system", note)]
                 continue
 

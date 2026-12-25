@@ -1,7 +1,7 @@
 """Structured reviewer that checks expected output and flags missing content."""
 
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -14,8 +14,8 @@ from agents.prompting import (
     output_view,
     subtask_view,
 )
-from llm.base import LLMProvider
-from orchestration.grounding import numbers_message, unsupported_numbers
+from llm.base import LLMProvider, json_object_in
+from orchestration.grounding import claims_to_check, numbers_message, unsupported_numbers
 from orchestration.state import AgentOutput, ReviewerDecision, ReviewFeedback, Subtask
 
 
@@ -35,6 +35,27 @@ class ReviewDraft(BaseModel):
     feedback: str
     missing_items: list[str] = Field(default_factory=list)
     suggested_search_query: str = Field(default_factory=str)
+
+    plain_text_note: ClassVar[str] = (
+        "Reply again as plain text. Write only APPROVED, REVISION_REQUIRED or FAILED on the first "
+        "line, then your feedback on the next lines."
+    )
+
+    @classmethod
+    def from_plain_text(cls, text: str) -> "ReviewDraft":
+        """Read a decision only from the start, so doubt is never taken as approval."""
+        if text.lstrip().startswith("{"):
+            return cls.model_validate(json_object_in(text))
+        first, _, rest = text.strip().partition("\n")
+        if re.fullmatch(r"\W*APPROVED\W*", first, re.IGNORECASE):
+            decision = ReviewerDecision.APPROVED
+        elif re.match(r"\W*REVISION[_ ]REQUIRED\b", first, re.IGNORECASE):
+            decision = ReviewerDecision.REVISION_REQUIRED
+        elif re.match(r"\W*FAILED\b", first, re.IGNORECASE):
+            decision = ReviewerDecision.FAILED
+        else:
+            raise ValueError("The review does not start with a decision")
+        return cls(decision=decision, feedback=rest.strip() or first)
 
 
 class ReviewerAgent:
@@ -98,6 +119,7 @@ class ReviewerAgent:
             decision=ReviewerDecision.APPROVED,
             feedback="Output includes content for the expected deliverable.",
         )
+        claims = claims_to_check(content, evidence) if evidence else []
         response = self.llm.generate(
             [
                 (
@@ -109,7 +131,13 @@ class ReviewerAgent:
                     "if one contradicts or goes beyond it, including any technical detail, "
                     "benefit, limitation or ranking that no abstract states and that is not "
                     f"marked 'Our assessment:'. {EVIDENCE_RULES} "
-                    "If research needs different papers, set suggested_search_query to 3 to 8 "
+                    + (
+                        "claims_to_check lists sentences a word check found doubtful; compare "
+                        "each with the abstracts. "
+                        if claims
+                        else ""
+                    )
+                    + "If research needs different papers, set suggested_search_query to 3 to 8 "
                     "keywords on one topic, without commas, that differ from the search_queries "
                     f"already tried; otherwise leave it empty. {VIEW_NOTES}",
                 ),
@@ -120,6 +148,7 @@ class ReviewerAgent:
                             "original_request": clip(original_request, text_chars),
                             "subtask": subtask_view(subtask),
                             "agent_output": output_view(output, abstract_chars, text_chars),
+                            **({"claims_to_check": claims} if claims else {}),
                             **(
                                 {"retrieved_evidence": evidence_view(evidence, abstract_chars)}
                                 if evidence

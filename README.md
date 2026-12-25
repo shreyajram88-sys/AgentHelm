@@ -8,7 +8,7 @@ AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans 
 - Pydantic schemas for plans, subtasks, outputs, review decisions, and API payloads.
 - Research, Analysis, Writing, Reviewer, and Supervisor roles.
 - Authorized calculator, text analysis, document reader, and deterministic research mock tools.
-- FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`.
+- FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`, `POST /tasks/{task_id}/resume`.
 - Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
 - Crossref scholarly metadata retrieval for live research, separate from the LLM provider; no Crossref API key is required.
 
@@ -51,6 +51,8 @@ uvicorn app.main:app --reload
 ```
 
 Example: `POST http://127.0.0.1:8000/tasks` with JSON `{"task":"Research reliability approaches and prepare a summary"}`. Task execution is synchronous in this phase.
+
+Live runs are saved in `runs/` after every step, including the request text, retrieved papers and drafts, but never API keys. If a run fails or the computer sleeps, `POST /tasks/{task_id}/resume` or `python -m examples.run_groq_demo --live --resume TASK_ID` continues it without repeating approved steps. Set `AGENTHELM_RUN_STORE_DIR=` to turn saving off; saved files can be deleted at any time.
 
 ## Tests and lint
 
