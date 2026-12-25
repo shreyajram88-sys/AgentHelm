@@ -81,3 +81,14 @@ def test_the_demo_only_server_has_no_app_to_install():
     client = TestClient(create_app(Settings(_env_file=None, page_only=True)))
     assert client.get("/manifest.webmanifest").status_code == 404
     assert "manifest" not in (WEB / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_walkthrough_linked_in_the_readme_plays_from_the_site(client):
+    """GitHub cannot play a video this large, so the public site does."""
+    readme = (WEB.parent / "README.md").read_text(encoding="utf-8")
+    links = set(re.findall(r"https://agenthelm\.onrender\.com(/[\w/.-]+\.mp4)", readme))
+    assert links == {"/static/walkthrough.mp4"}
+    part = client.get(links.pop(), headers={"Range": "bytes=0-99"})
+    assert part.status_code == 206  # Lets a player skip ahead.
+    assert part.headers["content-type"] == "video/mp4"
+    assert part.content[4:8] == b"ftyp"
