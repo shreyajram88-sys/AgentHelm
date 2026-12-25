@@ -64,6 +64,21 @@ python -m examples.replay_run TASK_ID
 
 A replay stops with an error, and never falls back to a live request, if a prompt, limit or step no longer matches the recording. Recordings keep replies and search terms but only fingerprints of the prompts.
 
+Two more commands work on recordings, also with no key and no network:
+
+```powershell
+# Test the current rules on old replies, even if prompts have changed since
+python -m examples.replay_run TASK_ID --recheck
+
+# List the steps, then change one reply and compare the results
+python -m examples.fork_run TASK_ID
+python -m examples.fork_run TASK_ID --step 7 --find "10.1000/real" --replace "10.9999/fake"
+```
+
+Both reuse recorded replies and name the steps whose requests changed, so they show how AgentHelm's own checks react, not what a model would answer now.
+
+To make sure a repeated request does not start a second run, send an `Idempotency-Key` header with `POST /tasks`. The same key returns the first run, even after a restart. A failed run is returned too; continue it with `/resume`, or use a new key to start again.
+
 ## Tests and lint
 
 GitHub Actions runs these checks and the mock demo on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.

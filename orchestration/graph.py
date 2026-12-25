@@ -1,5 +1,6 @@
 """LangGraph workflow nodes, routing, and synchronous runtime facade."""
 
+import hashlib
 import logging
 import threading
 from typing import Any
@@ -39,6 +40,21 @@ class RunNotResumable(RuntimeError):
     """The run is already completed or still running."""
 
 
+class DuplicateRun(RuntimeError):
+    """An idempotency key was already used, and its run cannot simply be returned."""
+
+    def __init__(self, message: str, task_id: str) -> None:
+        self.task_id = task_id
+        super().__init__(message)
+
+
+def _keyed_task_id(key: str) -> str:
+    """Derive the run's ID from the key, so its saved file also remembers the key."""
+    if not key.strip() or len(key) > 200:
+        raise ValueError("The idempotency key must have 1 to 200 characters")
+    return f"key-{hashlib.sha256(key.encode()).hexdigest()[:32]}"
+
+
 def _request_count(state: WorkflowState) -> int:
     return sum(1 + call.retry_count for call in state.get("llm_executions", []))
 
@@ -55,13 +71,41 @@ class WorkflowRuntime:
         self._active: set[str] = set()
         self._lock = threading.Lock()
 
-    def run(self, request: str, task_id: str | None = None) -> WorkflowState:
+    def run(
+        self, request: str, task_id: str | None = None, *, idempotency_key: str | None = None
+    ) -> WorkflowState:
+        """Start a run, or return the earlier one if its idempotency key was already used."""
+        if idempotency_key is not None:
+            task_id = _keyed_task_id(idempotency_key)
         state = new_workflow_state(request, task_id)
-        self._claim(state["task_id"])
+        try:
+            self._claim(state["task_id"])
+        except RunNotResumable as exc:
+            raise DuplicateRun("That request is still in progress.", state["task_id"]) from exc
+        if idempotency_key is not None:
+            try:
+                earlier = self._earlier_run(state)
+            except BaseException:
+                self._release(state["task_id"])
+                raise
+            if earlier is not None:
+                self._release(state["task_id"])
+                return earlier
         path = self.store.recording_path(state["task_id"]) if self.store else None
         return self._execute(
             state, Recorder.start(path, state["user_request"], self.settings) if path else None
         )
+
+    def _earlier_run(self, state: WorkflowState) -> WorkflowState | None:
+        task_id = state["task_id"]
+        earlier = self.get_task(task_id)
+        if earlier is None:
+            return None
+        if earlier["user_request"] != state["user_request"]:
+            raise DuplicateRun("That key was already used for a different request.", task_id)
+        if earlier["status"] not in {"completed", "failed"}:
+            raise DuplicateRun("That request was interrupted; resume it instead.", task_id)
+        return earlier
 
     def resume(self, task_id: str) -> WorkflowState:
         """Continue a failed or interrupted run, keeping every approved step."""

@@ -40,7 +40,7 @@ def unsupported_dois(text: str, sources: Iterable[str], user_request: str) -> li
         remaining = re.sub(
             re.escape(_plain(doi)) + r"(?![-\w/]|[.;:(]\w)", " ", remaining, flags=re.IGNORECASE
         )
-    return _DOI.findall(remaining)
+    return [doi.rstrip(".,;:!?)*_'") for doi in _DOI.findall(remaining)]
 
 
 def unsupported_numbers(text: str, papers: list[dict[str, Any]], user_request: str) -> list[str]:

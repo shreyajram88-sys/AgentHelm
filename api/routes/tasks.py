@@ -2,11 +2,11 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 
 from api.schemas.task import TaskDetailResponse, TaskRequest, TaskResponse
 from app.dependencies import get_runtime
-from orchestration.graph import RunNotResumable, WorkflowRuntime
+from orchestration.graph import DuplicateRun, RunNotResumable, WorkflowRuntime
 from orchestration.state import WorkflowState
 
 router = APIRouter(tags=["tasks"])
@@ -31,7 +31,9 @@ _PROVIDER_ERROR_STATUS = {
 
 @router.post("/tasks", response_model=TaskResponse, status_code=200)
 def create_task(
-    payload: TaskRequest, runtime: Annotated[WorkflowRuntime, Depends(get_runtime)]
+    payload: TaskRequest,
+    runtime: Annotated[WorkflowRuntime, Depends(get_runtime)],
+    idempotency_key: Annotated[str | None, Header()] = None,
 ) -> TaskResponse:
     configured_mode = "mock" if runtime.settings.mock_mode else "live"
     if payload.execution_mode and payload.execution_mode != configured_mode:
@@ -40,7 +42,12 @@ def create_task(
             detail="Requested execution mode conflicts with server configuration.",
         )
     try:
-        result = runtime.run(payload.task)
+        result = runtime.run(payload.task, idempotency_key=idempotency_key)
+    except DuplicateRun as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "category": "duplicate", "task_id": exc.task_id},
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:

@@ -194,3 +194,10 @@ def test_reviewer_is_told_which_unmarked_additions_to_reject(run_live):
     _, llm = run(run_live)
     for messages in messages_for(llm, "reviewer"):
         assert "technical detail, benefit, limitation or ranking" in messages[0][1]
+
+
+def test_unsupported_doi_is_reported_without_the_punctuation_around_it():
+    assert unsupported_dois("Fell (10.9999/fake). See *10.9999/b*", [], "") == [
+        "10.9999/fake",
+        "10.9999/b",
+    ]
