@@ -2,9 +2,10 @@
 
 import pytest
 
-from examples import fork_run, replay_run
-from orchestration.replay import ReplayError, fork, list_steps, recheck
-from tests.stubs import REAL_DOI
+from examples import fork_run, tamper_demo
+from examples import replay_run as replay_command
+from orchestration.replay import LiveAnswers, ReplayError, fork, list_steps, recheck, replay_run
+from tests.stubs import REAL_DOI, StubResearch
 from tests.test_replay import APPROVE, REVISE, offline, record, scripted  # noqa: F401
 
 FAKE = "10.9999/fake"
@@ -91,14 +92,28 @@ def test_steps_can_be_listed(recorded, tmp_path):
     assert "Report on the evidence" in steps[WRITING - 1].preview
 
 
-def test_a_fake_citation_is_caught_before_publication(recorded, tmp_path):
+def rejections(report):
+    reviews = report.result["reviewer_feedback"]
+    return [item.feedback for item in reviews if item.decision.value == "REVISION_REQUIRED"]
+
+
+def test_a_fake_citation_is_caught_and_the_original_draft_stands_in(recorded, tmp_path):
     result = fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE)
     assert result.before.result == recorded
-    after = result.after.result
-    assert after["final_response"] == ""
-    assert after["status"] != "completed"
-    assert FAKE in after["reviewer_feedback"][-1].feedback
-    assert "writing" in result.after.stopped
+    [feedback] = rejections(result.after)
+    assert FAKE in feedback
+    assert result.after.stand_in == "writing"
+    assert result.after.stopped is None
+    assert result.after.result["final_response"] == recorded["final_response"]
+
+
+def test_the_original_stands_in_only_once(record, offline, tmp_path):  # noqa: F811
+    result = record(scripted(reviews=[APPROVE, APPROVE, APPROVE])).run("Investigate")
+    offline()
+    changed = fork(tmp_path, result["task_id"], WRITING + 1, "APPROVED", "REVISION_REQUIRED")
+    assert changed.after.stand_in is None  # A review was changed, so no draft can stand in.
+    assert "another writing reply" in changed.after.stopped
+    assert changed.after.result["final_response"] == ""
 
 
 def test_a_harmless_change_reaches_the_answer_and_marks_later_steps(recorded, tmp_path):
@@ -146,9 +161,10 @@ def test_fork_command_lists_steps_then_shows_both_results(recorded, tmp_path, ca
     change = ["--step", "7", "--find", REAL_DOI, "--replace", FAKE]
     fork_run.main([recorded["task_id"], *folder, *change])
     printed = capsys.readouterr().out
-    assert "BEFORE: completed" in printed
-    assert "AFTER: not published" in printed
-    assert FAKE in printed
+    assert "BEFORE: published" in printed
+    assert "AFTER: published after a correction" in printed
+    assert f"Caught: These DOIs were not retrieved; remove them: {FAKE}." in printed
+    assert "standing in" in printed
     assert "0 API requests" in printed
 
 
@@ -159,7 +175,92 @@ def test_fork_command_needs_a_complete_change(recorded, tmp_path):
 
 def test_recheck_command_names_changed_steps(recorded, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("agents.writing_agent.WritingAgent.system_instructions", "Rhyme.")
-    replay_run.main([recorded["task_id"], "--runs", str(tmp_path), "--recheck"])
+    replay_command.main([recorded["task_id"], "--runs", str(tmp_path), "--recheck"])
     printed = capsys.readouterr().out
     assert "7 (writing)" in printed
     assert "not what the model would say now" in printed
+
+
+# Live answers: only the steps that changed are asked again, and only when requested.
+
+
+def live_answers(max_requests=6, **kwargs):
+    llm = scripted(report=f"# Corrected report on the evidence ({REAL_DOI})", **kwargs)
+    return LiveAnswers(llm, StubResearch(), max_requests), llm
+
+
+def test_live_fork_asks_only_for_steps_that_changed(recorded, tmp_path):
+    live, llm = live_answers()
+    result = fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE, live=live)
+    # The fake is caught by code; the model writes a new draft and reviews it.
+    assert llm.calls == ["writing", "reviewer"]
+    assert live.used == 2
+    assert FAKE in rejections(result.after)[0]
+    assert result.after.result["final_response"].startswith("# Corrected report")
+    assert result.after.stand_in is None
+    assert result.before.result == recorded
+
+
+def test_live_fork_reuses_a_review_when_the_correction_restores_the_original(recorded, tmp_path):
+    llm = scripted()
+    live = LiveAnswers(llm, StubResearch(), 6)
+    fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE, live=live)
+    assert llm.calls == ["writing"]
+
+
+def test_live_fork_is_recorded_so_its_answers_are_never_paid_for_twice(recorded, tmp_path):
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    live, _ = live_answers()
+    result = fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE, live=live).after.result
+    assert result["task_id"] != recorded["task_id"]
+    assert replay_run(tmp_path, result["task_id"]) == result
+    assert all(path.read_bytes() == data for path, data in before.items())
+
+
+def test_live_fork_stops_at_its_request_cap(recorded, tmp_path):
+    live, llm = live_answers(max_requests=1)
+    result = fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE, live=live)
+    assert llm.calls == ["writing"]
+    assert "limit of 1 live requests" in result.after.stopped
+
+
+def test_live_request_count_includes_retries(recorded, tmp_path):
+    live, llm = live_answers(max_requests=3)
+    original = llm.generate
+
+    def generate(*args, **kwargs):
+        reply = original(*args, **kwargs)
+        reply.metadata.retry_count = 2
+        return reply
+
+    llm.generate = generate
+    fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE, live=live)
+    assert (len(llm.calls), live.used) == (1, 3)
+
+
+def test_live_failure_is_counted_and_reported(recorded, tmp_path):
+    live, _ = live_answers(fail_on=[1])
+    result = fork(tmp_path, recorded["task_id"], WRITING, REAL_DOI, FAKE, live=live)
+    assert result.after.result["status"] == "failed"
+    assert live.used == 1
+
+
+def test_fork_command_refuses_live_in_mock_mode(recorded, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("AGENTHELM_MOCK_MODE", "true")
+    change = ["--step", "7", "--find", REAL_DOI, "--replace", FAKE, "--live"]
+    with pytest.raises(SystemExit):
+        fork_run.main([recorded["task_id"], "--runs", str(tmp_path), *change])
+    assert "--live needs" in capsys.readouterr().err
+
+
+def test_tamper_demo_catches_everything_offline(offline, monkeypatch, tmp_path, capsys):  # noqa: F811
+    offline()
+    monkeypatch.chdir(tmp_path)
+    tamper_demo.main()
+    printed = capsys.readouterr().out
+    assert "scripted" in printed
+    assert "10.9999/invented" in printed
+    assert "remove or correct them: 95." in printed
+    assert "0 finished steps repeated" in printed
+    assert "3 of 3" in printed
+    assert list(tmp_path.iterdir()) == []

@@ -167,14 +167,13 @@ class RecordingResearch:
             return self.provider.search(query, limit=limit)
         entry = {
             "kind": "research",
-            "provider": self.name,
             "query": query,
             "fingerprint": research_fingerprint(query, limit),
         }
         try:
             records = self.provider.search(query, limit=limit)
         except ResearchRetrievalError as exc:
-            recorder.add({**entry, "error": str(exc)})
+            recorder.add({**entry, "provider": self.name, "error": str(exc)})
             raise
-        recorder.add({**entry, "records": records})
+        recorder.add({**entry, "provider": self.name, "records": records})
         return records

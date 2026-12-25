@@ -46,6 +46,14 @@ Settings use the `AGENTHELM_` prefix. The earlier `AGENTOS_` names still work; i
 python -m examples.run_demo
 ```
 
+To see the safeguards work, run the tamper demo. It also needs no key:
+
+```powershell
+python -m examples.tamper_demo
+```
+
+It invents a citation, exaggerates a result and stops a run halfway, then shows AgentHelm catching or recovering from each. The model replies and the paper are scripted; the workflow and its checks are the real ones.
+
 ## Run the API
 
 ```powershell
@@ -75,7 +83,9 @@ python -m examples.fork_run TASK_ID
 python -m examples.fork_run TASK_ID --step 7 --find "10.1000/real" --replace "10.9999/fake"
 ```
 
-Both reuse recorded replies and name the steps whose requests changed, so they show how AgentHelm's own checks react, not what a model would answer now.
+Both reuse recorded replies and name the steps whose requests changed, so they show how AgentHelm's own checks react, not what a model would answer now. If a changed draft is sent back, the original draft stands in for the correction, and the output says so.
+
+Adding `--live` to a fork asks the configured model only for the steps that changed. This uses your API allowance; `--max-requests` caps it at 6 unless you choose otherwise, although the last call may pass the cap through its own retries. The result is saved under an ID starting with `fork-`, because it contains your edited reply.
 
 To make sure a repeated request does not start a second run, send an `Idempotency-Key` header with `POST /tasks`. The same key returns the first run, even after a restart. A failed run is returned too; continue it with `/resume`, or use a new key to start again.
 
