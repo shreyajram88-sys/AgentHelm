@@ -9,7 +9,7 @@ const LABELS = {
   running: "In progress", paused: "Paused", awaiting_approval: "Waiting for you",
   completed: "Completed", rejected: "Rejected", failed: "Failed",
 };
-let session = { live_available: false };
+let session = { live_available: false, can_unlock_live: false };
 let mode = "mock";
 let current = null; // The run on the screen.
 let shown = ""; // Its last drawn content, so nothing is redrawn while a person reads or types.
@@ -30,7 +30,10 @@ async function call(url, body, method = body ? "POST" : "GET") {
   }
   const data = await reply.json().catch(() => null);
   if (reply.ok && data) return data;
-  if (reply.status === 401) throw new Error("This server needs its access key. Signing in is not built yet.");
+  if (reply.status === 401) {
+    location.replace("/login");
+    throw new Error("Please sign in.");
+  }
   const detail = data && data.detail;
   if (Array.isArray(detail)) throw new Error(detail.map((item) => item.msg).join(" "));
   throw new Error(typeof detail === "string" ? detail : "Something went wrong on the server.");
@@ -236,7 +239,9 @@ async function act(path, body) {
 
 function setMode(next) {
   if (next === "live" && !session.live_available) {
-    toast("This server is in mock mode, so live runs are off.");
+    toast(session.can_unlock_live
+      ? "Live is for this server's owner. Unlock it in Settings with the access key."
+      : "This server is in mock mode, so live runs are off.");
     return;
   }
   mode = next;
@@ -284,7 +289,24 @@ function showSettings() {
   $("settings-dialog").showModal();
 }
 
+async function leave() {
+  try {
+    await call("/api/sign-out", undefined, "POST");
+    location.replace("/login");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function drawSession() {
+  $("version").textContent = `v${session.version}`;
+  $("who").textContent = $("who").title = session.email;
+  $("mode-live").setAttribute("aria-disabled", String(!session.live_available));
+}
+
 async function load() {
+  $("sign-out").addEventListener("click", leave);
+  $("account-form").addEventListener("submit", deleteAccount);
   $("new-run").addEventListener("click", askForRun);
   $("first-run").addEventListener("click", askForRun);
   $("new-form").addEventListener("submit", startRun);
@@ -316,8 +338,7 @@ async function load() {
   window.addEventListener("hashchange", () => follow(location.hash.slice(1)));
   try {
     session = await call("/api/session");
-    $("version").textContent = `v${session.version}`;
-    $("mode-live").setAttribute("aria-disabled", String(!session.live_available));
+    drawSession();
     const runs = await drawRecent();
     setMode(preference("mode") === "live" && session.live_available ? "live" : "mock");
     if (location.hash) await follow(location.hash.slice(1));

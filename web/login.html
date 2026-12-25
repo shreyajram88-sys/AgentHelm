@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in - AgentHelm</title>
+<link rel="icon" href="/static/logo-64.png">
+<link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/login.js" defer></script>
+</head>
+<body class="login">
+<main class="login-card">
+  <img src="/static/logo-192.png" alt="" width="88" height="88">
+  <h1 id="title">Sign in to AgentHelm</h1>
+  <p class="note">Five AI agents research a question, write an answer and check it before it is published.</p>
+  <form id="form" novalidate>
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+    <label for="password">Password</label>
+    <div class="secret">
+      <input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="hint" required>
+      <button type="button" id="show" aria-pressed="false" aria-controls="password">Show</button>
+    </div>
+    <p id="hint" class="note" hidden>8 characters or more.</p>
+    <p id="problem" class="problem" role="alert"></p>
+    <button type="submit" class="button primary" id="send">Sign in</button>
+  </form>
+  <p id="switch-row" hidden><span id="switch-text">New here?</span> <button type="button" class="link" id="switch">Create an account</button></p>
+  <p class="aside"><a href="/try">Try the demo without an account</a></p>
+</main>
+</body>
+</html>

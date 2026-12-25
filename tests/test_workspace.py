@@ -5,12 +5,22 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings, get_settings
+from app.config import Settings
 from app.main import create_app
 from app.workspace import RunDesk, _active_agent
 from tests.test_access import KEY, live
 
 DONE = {"completed", "failed", "paused", "awaiting_approval", "rejected"}
+
+
+PASSWORD = "only for these tests"
+
+
+def enter(client, email="ada@example.com"):
+    """Sign up, or sign in if the account exists."""
+    body = {"email": email, "password": PASSWORD}
+    if client.post("/api/sign-up", json=body).status_code != 201:
+        assert client.post("/api/sign-in", json=body).status_code == 200
 
 
 @pytest.fixture
@@ -23,6 +33,7 @@ def desk(tmp_path):
         )
         app = create_app(settings)
         client = TestClient(app)
+        enter(client)
         desks.append(client)
         return client
 
@@ -140,12 +151,13 @@ def test_live_is_refused_unless_the_server_allows_it(desk):
     session = client.get("/api/session").json()
     assert session["live_available"] is False
     reply = client.post("/api/runs", json={"task": "x", "mode": "live"})
-    assert reply.status_code == 409
+    assert reply.status_code == 403
 
 
 def test_mock_runs_never_use_the_live_model(tmp_path):
     settings = live(access_key=KEY, workspace_dir=str(tmp_path), mock_step_seconds=0)
-    client = TestClient(create_app(settings), headers={"X-API-Key": KEY})
+    client = TestClient(create_app(settings))
+    enter(client)
     run = follow(client, start(client, mode="mock")["number"])
     assert (run["status"], run["mode"], run["tokens"]) == ("completed", "mock", 0)
     client.app.state.desk.close()
@@ -180,24 +192,25 @@ def test_unknown_runs_are_not_found(desk):
         ("POST", "/api/runs/1/decision"),
     ],
 )
-def test_every_workspace_route_needs_the_key_in_live_mode(tmp_path, method, url):
+def test_every_workspace_route_needs_an_account(tmp_path, method, url):
     settings = live(access_key=KEY, workspace_dir=str(tmp_path))
-    client = TestClient(create_app(settings))
-    client.app.dependency_overrides[get_settings] = lambda: settings
+    client = TestClient(create_app(settings), headers={"X-API-Key": KEY})
     assert client.request(method, url).status_code == 401
 
 
 def test_the_public_image_serves_no_workspace(tmp_path):
     settings = Settings(_env_file=None, page_only=True, workspace_dir=str(tmp_path / "none"))
     client = TestClient(create_app(settings))
-    assert {client.get(url).status_code for url in ("/app", "/api/runs", "/api/session")} == {404}
+    assert {
+        client.get(url).status_code for url in ("/app", "/login", "/api/runs", "/api/session")
+    } == {404}
     assert not (tmp_path / "none").exists()
 
 
-def test_nothing_is_written_until_a_run_starts(tmp_path):
+def test_nothing_is_written_until_someone_signs_up(tmp_path):
     settings = Settings(_env_file=None, workspace_dir=str(tmp_path / "new"))
     client = TestClient(create_app(settings))
-    assert client.get("/api/runs").json()["runs"] == []
+    assert client.get("/api/runs").status_code == 401
     assert not (tmp_path / "new").exists()
 
 

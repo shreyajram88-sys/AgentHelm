@@ -10,7 +10,8 @@ AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans 
 - Pydantic schemas for plans, subtasks, outputs, review decisions, and API payloads.
 - Research, Analysis, Writing, Reviewer, and Supervisor roles.
 - Authorized calculator, text analysis, document reader, and deterministic research mock tools.
-- A web page at `/` for trying to get a mistake past the checks.
+- An app with accounts, where everyone sees only their own runs.
+- A web page at `/try` for trying to get a mistake past the checks.
 - FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`, `GET /tasks/running`, and `POST /tasks/{task_id}/resume`, `/cancel` and `/decision`.
 - Limits on requests, tokens and time for each run, cancelling, and optional human approval before an answer is published.
 - Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
@@ -48,13 +49,13 @@ Settings use the `AGENTHELM_` prefix. The earlier `AGENTOS_` names still work; i
 python -m uvicorn app.main:app
 ```
 
-Open <http://127.0.0.1:8000>. You play the careless writer: type a mistake into the draft, or pick an example, and see whether AgentHelm catches it before publishing. You can also hold the answer for your approval, or close the program halfway and watch the run resume.
+Open <http://127.0.0.1:8000/try>. It needs no account. You play the careless writer: type a mistake into the draft, or pick an example, and see whether AgentHelm catches it before publishing. You can also hold the answer for your approval, or close the program halfway and watch the run resume.
 
 The page needs no key. The workflow, checks, resume and approval are the real ones; the paper and AI replies are scripted, so it does not show how well a real model writes. One example gets through on purpose, because the checks do not catch everything. Nothing typed there is kept after the reply, and it cannot reach the live model.
 
 ### The app
 
-With the same server running, open <http://127.0.0.1:8000/app> to start and follow runs:
+With the same server running, open <http://127.0.0.1:8000> and create an account to start and follow runs:
 
 - **Orchestrator:** the five agents working in order, the draft, its citations, tokens and time. Runs can be paused, resumed, approved, edited or rejected.
 - **Dashboard:** every run with its result, and how many drafts were sent back.
@@ -63,7 +64,11 @@ With the same server running, open <http://127.0.0.1:8000/app> to start and foll
 - **Evaluator:** runs the fault tests and lists what is not handled.
 - **Settings:** choices for new runs, and the server's limits. Keys are shown only as set or not set.
 
-In mock mode the agents work on a built-in sample with a wrong number in the first draft, so the answer is not about your question. Runs are kept in `workspace/`. There is no sign-in yet, so in live mode the app cannot be used from the browser.
+In mock mode the agents work on a built-in sample with a wrong number in the first draft, so the answer is not about your question. Accounts and runs are kept in `workspace/`.
+
+**Accounts.** Everyone sees only their own runs. Passwords are stored as scrypt hashes and sign-in cookies as SHA-256 hashes, sessions end after 30 days, and repeated guesses are refused. Emails are not verified, and no email is sent. To replace a forgotten password, run `python -m app.accounts reset EMAIL` on the server. Set `AGENTHELM_OPEN_SIGN_UP=false` to stop new accounts.
+
+**Live mode** spends the owner's model allowance, so only the owner can use it: sign in, open Settings and enter `AGENTHELM_ACCESS_KEY` once.
 
 ### In Docker
 

@@ -19,7 +19,7 @@ HEADERS = {
 router = APIRouter(tags=["demo"])
 
 
-@router.get("/", include_in_schema=False)
+@router.get("/try", include_in_schema=False)
 def page() -> FileResponse:
     return FileResponse(WEB / "index.html", headers=HEADERS)
 

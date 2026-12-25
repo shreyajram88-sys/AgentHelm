@@ -94,9 +94,9 @@ def test_zero_turns_the_limits_off(clock):
 
 def test_looking_at_the_page_is_not_limited():
     client = visitor(create_app(settings(demo_runs_per_minute=1)))
-    assert {client.get(url).status_code for url in ("/", "/demo", "/health") for _ in range(5)} == {
-        200
-    }
+    assert {
+        client.get(url).status_code for url in ("/try", "/demo", "/health") for _ in range(5)
+    } == {200}
 
 
 def test_large_requests_are_refused_before_they_are_read():

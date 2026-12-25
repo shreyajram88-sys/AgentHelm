@@ -4,7 +4,7 @@ import pytest
 
 from evals.scenarios import SCENARIOS, run_all
 from tests.test_access import KEY, live
-from tests.test_workspace import desk, follow, start  # noqa: F401
+from tests.test_workspace import desk, enter, follow, start  # noqa: F401
 
 
 def test_the_dashboard_counts_real_runs(desk):  # noqa: F811
@@ -78,7 +78,9 @@ def test_settings_never_show_a_secret(tmp_path):
     from app.main import create_app
 
     settings = live(access_key=KEY, workspace_dir=str(tmp_path))
-    text = TestClient(create_app(settings), headers={"X-API-Key": KEY}).get("/api/settings").text
+    client = TestClient(create_app(settings))
+    enter(client)
+    text = client.get("/api/settings").text
     assert KEY not in text
     assert "test-only" not in text
     assert '"key_set":true' in text
@@ -97,13 +99,10 @@ def test_settings_never_show_a_secret(tmp_path):
         ("GET", "/api/settings"),
     ],
 )
-def test_every_page_needs_the_key_in_live_mode(tmp_path, method, url):
+def test_every_page_needs_an_account(tmp_path, method, url):
     from fastapi.testclient import TestClient
 
-    from app.config import get_settings
     from app.main import create_app
 
     settings = live(access_key=KEY, workspace_dir=str(tmp_path))
-    app = create_app(settings)
-    app.dependency_overrides[get_settings] = lambda: settings
-    assert TestClient(app).request(method, url).status_code == 401
+    assert TestClient(create_app(settings)).request(method, url).status_code == 401

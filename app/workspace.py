@@ -22,11 +22,18 @@ from orchestration.state import Decision, TaskStatus, WorkflowState
 from tools.registry import build_default_registry
 
 Mode = Literal["mock", "live"]
-MAX_ACTIVE_RUNS = 3
+MAX_ACTIVE_RUNS = 3  # For one person.
+MAX_ACTIVE_TOTAL = 9
+MAX_SAVED_RUNS = 200  # For one person, to protect the server's disk.
 AGENTS = ("supervisor", "research", "analysis", "writing", "reviewer")
-_TABLE = """CREATE TABLE IF NOT EXISTS runs (
-    number INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL UNIQUE, mode TEXT NOT NULL,
-    title TEXT NOT NULL, created TEXT NOT NULL, seconds REAL NOT NULL DEFAULT 0)"""
+_TABLES = """
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY, user INTEGER NOT NULL, number INTEGER NOT NULL,
+    task_id TEXT NOT NULL UNIQUE, mode TEXT NOT NULL, title TEXT NOT NULL, created TEXT NOT NULL,
+    seconds REAL NOT NULL DEFAULT 0, UNIQUE (user, number));
+CREATE TABLE IF NOT EXISTS last_numbers (user INTEGER PRIMARY KEY, number INTEGER NOT NULL);
+"""
+_NOBODY = 0  # Owns runs made before accounts existed.
 # What a saved status means to a person; anything else is a step in progress.
 _STATUS = {
     "completed": "completed",
@@ -39,6 +46,10 @@ _STATUS = {
 _SPECIALIST_AT_WORK = {"executing", "revision_required"}
 
 
+class NotAllowed(RuntimeError):
+    """The person may not do this."""
+
+
 class DeskBusy(RuntimeError):
     """Too many runs are working already."""
 
@@ -48,7 +59,7 @@ class RunDesk:
         self.settings = settings
         self.folder = Path(settings.workspace_dir)
         self._runtimes: dict[str, WorkflowRuntime] = {}
-        self._working: dict[str, tuple[float, threading.Thread]] = {}
+        self._working: dict[str, tuple[float, threading.Thread, int]] = {}
         self._lock = threading.RLock()
         self._evaluating = threading.Lock()
         self._evaluation: dict[str, Any] | None = None
@@ -56,45 +67,56 @@ class RunDesk:
 
     # Runs ---------------------------------------------------------------------------------
 
-    def start(self, task: str, mode: Mode, require_approval: bool = False) -> int:
+    def start(self, user: int, task: str, mode: Mode, require_approval: bool = False) -> int:
         """Start a run and return its number, once the engine has accepted it."""
+        if len(self._rows("SELECT 1 FROM runs WHERE user = ?", user)) >= MAX_SAVED_RUNS:
+            raise DeskBusy(f"You have {MAX_SAVED_RUNS} saved runs. Delete some to start another.")
         runtime = self._runtime(mode)
         task_id = uuid4().hex
         words = " ".join(task.split())
         title = words if len(words) <= 80 else f"{words[:79]}…"
         with self._lock:
             self._launch(
+                user,
                 runtime,
                 task_id,
                 lambda: runtime.run(task, task_id, require_approval=require_approval),
                 accepted=lambda: runtime.get_task(task_id) is not None,
             )
             with self._database() as database:
-                return database.execute(
-                    "INSERT INTO runs (task_id, mode, title, created) VALUES (?, ?, ?, ?)",
-                    (task_id, mode, title, datetime.now(UTC).isoformat()),
-                ).lastrowid
+                number = database.execute(
+                    "INSERT INTO last_numbers VALUES (?, 1) "
+                    "ON CONFLICT (user) DO UPDATE SET number = number + 1 RETURNING number",
+                    (user,),
+                ).fetchone()[0]
+                database.execute(
+                    "INSERT INTO runs (user, number, task_id, mode, title, created) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (user, number, task_id, mode, title, datetime.now(UTC).isoformat()),
+                )
+                return number
 
-    def resume(self, number: int) -> None:
-        run = self._run(number)
+    def resume(self, user: int, number: int) -> None:
+        run = self._run(user, number)
         runtime = self._runtime(run["mode"])
         with self._lock:
             if self._status(run, runtime) not in {"paused", "failed"}:
                 raise RunNotResumable("Only a paused or failed run can be resumed.")
             before = runtime.get_task(run["task_id"])
             self._launch(
+                user,
                 runtime,
                 run["task_id"],
                 lambda: runtime.resume(run["task_id"]),
                 accepted=lambda: runtime.get_task(run["task_id"]) is not before,
             )
 
-    def pause(self, number: int) -> bool:
-        run = self._run(number)
+    def pause(self, user: int, number: int) -> bool:
+        run = self._run(user, number)
         return self._runtime(run["mode"]).cancel(run["task_id"])
 
-    def decide(self, number: int, decision: Decision) -> None:
-        run = self._run(number)
+    def decide(self, user: int, number: int, decision: Decision) -> None:
+        run = self._run(user, number)
         self._runtime(run["mode"]).decide(run["task_id"], decision)
 
     def close(self) -> None:
@@ -102,11 +124,15 @@ class RunDesk:
         for runtime in list(self._runtimes.values()):
             for task_id in runtime.running():
                 runtime.cancel(task_id)
-        for _, thread in list(self._working.values()):
+        for _, thread, _ in list(self._working.values()):
             thread.join(timeout=5)
 
-    def _launch(self, runtime: WorkflowRuntime, task_id: str, work: Any, accepted: Any) -> None:
-        if len(self._working) >= MAX_ACTIVE_RUNS:
+    def _launch(
+        self, user: int, runtime: WorkflowRuntime, task_id: str, work: Any, accepted: Any
+    ) -> None:
+        if len(self._working) >= MAX_ACTIVE_TOTAL:
+            raise DeskBusy("The server is busy. Try again in a minute.")
+        if sum(who == user for _, _, who in self._working.values()) >= MAX_ACTIVE_RUNS:
             raise DeskBusy(f"{MAX_ACTIVE_RUNS} runs are already working. Wait or pause one.")
         outcome: Future[WorkflowState] = Future()
         began = time.monotonic()
@@ -122,7 +148,7 @@ class RunDesk:
                     self._working.pop(task_id, None)
 
         thread = threading.Thread(target=target, daemon=True)
-        self._working[task_id] = (began, thread)
+        self._working[task_id] = (began, thread, user)
         thread.start()
         # Refusals, such as an empty task or the hourly limit, are raised to the caller.
         while not outcome.done() and not accepted():
@@ -147,10 +173,10 @@ class RunDesk:
                 self._runtimes[mode] = runtime
             return self._runtimes[mode]
 
-    def delete(self, number: int) -> None:
+    def delete(self, user: int, number: int) -> None:
         """Remove a run and every file saved for it."""
         with self._lock:
-            run = self._run(number)
+            run = self._run(user, number)
             if run["task_id"] in self._working:
                 raise RunNotResumable("Pause the run before deleting it.")
             for path in self._files(run):
@@ -158,7 +184,15 @@ class RunDesk:
             if runtime := self._runtimes.get(run["mode"]):
                 runtime.tasks.pop(run["task_id"], None)
             with self._database() as database:
-                database.execute("DELETE FROM runs WHERE number = ?", (number,))
+                database.execute("DELETE FROM runs WHERE id = ?", (run["id"],))
+
+    def delete_all(self, user: int) -> None:
+        """Remove everything a person saved, for when their account is deleted."""
+        with self._lock:
+            if any(who == user for _, _, who in self._working.values()):
+                raise RunNotResumable("Pause your working runs first.")
+            for row in self._rows("SELECT number FROM runs WHERE user = ?", user):
+                self.delete(user, row["number"])
 
     def _files(self, run: sqlite3.Row) -> list[Path]:
         # The ID was made by this class, so it cannot name other files.
@@ -166,9 +200,9 @@ class RunDesk:
 
     # Other pages --------------------------------------------------------------------------
 
-    def dashboard(self) -> dict[str, Any]:
+    def dashboard(self, user: int) -> dict[str, Any]:
         runs = []
-        for row in self._rows("SELECT * FROM runs ORDER BY number DESC LIMIT 200"):
+        for row in self._rows("SELECT * FROM runs WHERE user = ? ORDER BY number DESC", user):
             state = self._state(row)
             reviews = state["reviewer_feedback"] if state else []
             calls = state["llm_executions"] if state else []
@@ -192,13 +226,12 @@ class RunDesk:
             },
         }
 
-    def storage(self) -> dict[str, Any]:
+    def storage(self, user: int) -> dict[str, Any]:
         runs = [
             {**self._summary(row), "bytes": sum(path.stat().st_size for path in self._files(row))}
-            for row in self._rows("SELECT * FROM runs ORDER BY number DESC")
+            for row in self._rows("SELECT * FROM runs WHERE user = ? ORDER BY number DESC", user)
         ]
         return {
-            "folder": str(self.folder.resolve()),
             "bytes": sum(run["bytes"] for run in runs),
             "runs": runs,
         }
@@ -230,7 +263,7 @@ class RunDesk:
     def evaluate(self) -> dict[str, Any]:
         """Run every fault test; they use scripted replies in a temporary folder."""
         if not self._evaluating.acquire(blocking=False):
-            raise DeskBusy("The fault tests are already running.")
+            raise DeskBusy("The fault tests are already running. The result will appear here.")
         try:
             began = time.monotonic()
             results = run_all()
@@ -286,8 +319,32 @@ class RunDesk:
         self.folder.mkdir(parents=True, exist_ok=True)
         database = sqlite3.connect(self.folder / "runs.db", isolation_level=None)
         database.row_factory = sqlite3.Row
-        database.execute(_TABLE)
+        columns = {row["name"] for row in database.execute("PRAGMA table_info(runs)")}
+        if columns and "user" not in columns:
+            self._add_owners(database)
+        database.executescript(_TABLES)
         return closing(database)
+
+    @staticmethod
+    def _add_owners(database: sqlite3.Connection) -> None:
+        """Bring a run list from before accounts into today's form, keeping every number."""
+        database.executescript(
+            f"BEGIN; ALTER TABLE runs RENAME TO old_runs; {_TABLES}"
+            f"INSERT INTO runs (user, number, task_id, mode, title, created, seconds) "
+            f"SELECT {_NOBODY}, number, task_id, mode, title, created, seconds FROM old_runs;"
+            f"DROP TABLE old_runs; COMMIT;"
+        )
+
+    def adopt(self, user: int) -> None:
+        """Give the runs made before accounts existed to the first account."""
+        if not self._rows("SELECT 1 FROM runs WHERE user = ?", _NOBODY):
+            return
+        with self._lock, self._database() as database:
+            database.execute("UPDATE runs SET user = ? WHERE user = ?", (user, _NOBODY))
+            database.execute(
+                "INSERT INTO last_numbers SELECT user, MAX(number) FROM runs WHERE user = ?",
+                (user,),
+            )
 
     def _rows(self, query: str, *values: Any) -> list[sqlite3.Row]:
         if not (self.folder / "runs.db").is_file():
@@ -295,8 +352,8 @@ class RunDesk:
         with self._database() as database:
             return database.execute(query, values).fetchall()
 
-    def _run(self, number: int) -> sqlite3.Row:
-        rows = self._rows("SELECT * FROM runs WHERE number = ?", number)
+    def _run(self, user: int, number: int) -> sqlite3.Row:
+        rows = self._rows("SELECT * FROM runs WHERE user = ? AND number = ?", user, number)
         if not rows:
             raise KeyError(number)
         return rows[0]
@@ -310,8 +367,10 @@ class RunDesk:
 
     # Descriptions -------------------------------------------------------------------------
 
-    def recent(self, limit: int = 20) -> list[dict[str, Any]]:
-        rows = self._rows("SELECT * FROM runs ORDER BY number DESC LIMIT ?", limit)
+    def recent(self, user: int, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self._rows(
+            "SELECT * FROM runs WHERE user = ? ORDER BY number DESC LIMIT ?", user, limit
+        )
         return [self._summary(row) for row in rows]
 
     def _state(self, run: sqlite3.Row) -> WorkflowState | None:
@@ -337,10 +396,10 @@ class RunDesk:
             "status": self._status(run),
         }
 
-    def describe(self, number: int) -> dict[str, Any]:
+    def describe(self, user: int, number: int) -> dict[str, Any]:
         """Everything the screen shows about one run."""
         with self._lock:
-            run = self._run(number)
+            run = self._run(user, number)
             summary = self._summary(run)
             state = self._state(run)
             working = self._working.get(run["task_id"])

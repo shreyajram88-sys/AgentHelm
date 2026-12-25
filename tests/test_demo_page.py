@@ -162,7 +162,7 @@ def test_the_demo_is_open_while_the_real_api_stays_locked():
 
 
 def test_the_page_loads_only_its_own_files():
-    page = client.get("/")
+    page = client.get("/try")
     assert page.status_code == 200
     assert "default-src 'self'" in page.headers["content-security-policy"]
     for path in ("/static/app.js", "/static/style.css"):

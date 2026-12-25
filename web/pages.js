@@ -58,6 +58,76 @@ function day(text) {
   return new Date(text).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+function secretField(text, autocomplete) {
+  const label = make("label", "", text);
+  const input = make("input");
+  input.type = "password";
+  input.autocomplete = autocomplete;
+  input.required = true;
+  label.append(input);
+  return { label, input };
+}
+
+// A small form that shows the server's refusal beside its button.
+function secretCard(title, note, fields, action, send) {
+  const card = make("form", "card");
+  const problem = make("p", "problem");
+  problem.setAttribute("role", "alert");
+  card.append(make("h2", "", title), make("p", "note", note), ...fields.map((field) => field.label),
+    problem, make("button", "button", action));
+  card.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    problem.textContent = "";
+    try {
+      await send();
+      card.reset();
+    } catch (error) {
+      problem.textContent = error.message;
+    }
+  });
+  return card;
+}
+
+function accountCards() {
+  const cards = [];
+  if (session.can_unlock_live) {
+    const key = secretField("Access key", "off");
+    cards.push(secretCard("Unlock live mode", "For the owner of this server. Enter AGENTHELM_ACCESS_KEY from its .env file once. Live runs use the owner's model allowance.",
+      [key], "Unlock", async () => {
+        await call("/api/owner", { access_key: key.input.value });
+        session = await call("/api/session");
+        drawSession();
+        toast("Live mode is unlocked for your account.");
+        go("settings");
+      }));
+  }
+  const old = secretField("Current password", "current-password");
+  const next = secretField("New password (8 characters or more)", "new-password");
+  cards.push(secretCard("Password", "Changing it signs out your other devices.", [old, next], "Change password", async () => {
+    await call("/api/password", { current: old.input.value, new: next.input.value });
+    toast("Your password was changed.");
+  }));
+  const account = make("section", "card");
+  account.append(make("h2", "", "Account"), make("p", "", session.email),
+    button("Delete account", () => {
+      $("account-form").reset();
+      $("account-problem").textContent = "";
+      $("account-dialog").showModal();
+    }));
+  cards.push(account);
+  return cards;
+}
+
+async function deleteAccount(event) {
+  event.preventDefault();
+  try {
+    await call("/api/account/delete", { password: $("account-password").value });
+    location.replace("/login");
+  } catch (error) {
+    $("account-problem").textContent = error.message;
+  }
+}
+
 const PAGES = {
   dashboard: { title: "Dashboard", async build() {
     const { totals, runs } = await call("/api/dashboard");
@@ -118,7 +188,7 @@ const PAGES = {
   storage: { title: "Memory & Storage", async build() {
     const saved = await call("/api/storage");
     const intro = make("p", "note", "Every run is saved after each step, so it can be resumed. Keys are never saved.");
-    const about = facts([["Saved runs", saved.runs.length], ["Space used", saved.runs.length ? size(saved.bytes) : "None"], ["Folder", saved.folder]]);
+    const about = facts([["Saved runs", saved.runs.length], ["Space used", saved.runs.length ? size(saved.bytes) : "None"]]);
     if (!saved.runs.length) return [intro, about];
     return [intro, about, table(["Run", "Status", "Size", "Started", "Delete"], saved.runs.map((run) => {
       const remove = button("Delete", () => askToDelete(run));
@@ -171,8 +241,10 @@ const PAGES = {
       label.append(box, text);
       return label;
     };
+    const liveLabel = session.live_available ? "Start in live mode"
+      : `Start in live mode (off, because ${session.can_unlock_live ? "only the owner can use it" : "this server is in mock mode"})`;
     card.append(option("Ask me before publishing an answer", "approval", "yes", "no"),
-      option(server.live_available ? "Start in live mode" : "Start in live mode (off, because this server is in mock mode)", "mode", "live", "mock", !server.live_available));
+      option(liveLabel, "mode", "live", "mock", !session.live_available));
     const limit = (value, unit) => (value ? `${value.toLocaleString("en")} ${unit}` : "No limit");
     const about = make("section", "card");
     about.append(make("h2", "", "Server"), make("p", "note", "Set in the server's .env file, so they cannot be changed from a browser."), facts([
@@ -187,7 +259,7 @@ const PAGES = {
       ["Rewrites after a review", server.max_retries],
       ["Always ask before publishing", server.always_ask ? "Yes" : "No"],
     ]));
-    return [card, about];
+    return [card, ...accountCards(), about];
   } },
 };
 

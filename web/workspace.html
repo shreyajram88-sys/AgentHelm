@@ -32,7 +32,7 @@
       <h2 class="recent-title">Recent runs</h2>
       <ul class="recent" id="recent"></ul>
     </div>
-    <div class="account"><p><i></i><span>Local workspace</span></p></div>
+    <div class="account"><p><i></i><span id="who"></span><button type="button" class="link" id="sign-out">Sign out</button></p></div>
   </aside>
 
   <div class="main">
@@ -122,6 +122,20 @@
     <button type="button" class="button primary" id="delete">Delete run</button>
     <button type="button" class="button" data-close>Keep it</button>
   </div>
+</dialog>
+
+<dialog id="account-dialog" aria-labelledby="account-title">
+  <form id="account-form">
+    <h2 id="account-title">Delete your account?</h2>
+    <p>Your account and all your saved runs will be deleted. This cannot be undone.</p>
+    <label for="account-password">Your password</label>
+    <input id="account-password" type="password" autocomplete="current-password" required>
+    <p id="account-problem" class="problem" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="button primary">Delete account</button>
+      <button type="button" class="button" data-close>Keep it</button>
+    </div>
+  </form>
 </dialog>
 
 <div id="toast" class="toast" role="status"></div>

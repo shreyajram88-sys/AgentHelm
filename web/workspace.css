@@ -65,7 +65,9 @@ nav button[aria-current] { background: var(--chip); color: var(--ink); }
 .dot[data-status="failed"], .dot[data-status="rejected"] { background: none; border: 2px solid var(--rose); }
 .account { padding: 1rem; border-top: 1px solid var(--line); }
 .account p { display: flex; align-items: center; gap: 0.6rem; min-height: 2.6rem; padding: 0 0.9rem; border: 1px solid var(--edge); border-radius: 8px; background: rgb(90 70 100 / 0.3); }
-.account i { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--edge); }
+.account span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.account .link { flex: none; min-height: 2.4rem; font-size: 0.88rem; }
+.account i { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--edge); }
 
 .main { min-width: 0; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1.5rem; min-height: 4.25rem; padding: 0.6rem 1.6rem; border-bottom: 1px solid var(--line); }
@@ -178,8 +180,22 @@ td { border-top: 1px solid var(--line); }
 .card { display: grid; gap: 0.8rem; justify-items: start; width: 100%; max-width: 52rem; padding: 1.1rem 1.2rem; border: 1px solid var(--line); border-radius: 10px; background: rgb(96 72 112 / 0.24); }
 .card h2::first-letter, .card label::first-letter { text-transform: uppercase; }
 .card label:not(.option) { display: block; width: 100%; color: var(--soft); }
-.card input:not([type="checkbox"]) { display: block; width: 100%; min-height: 2.5rem; margin-top: 0.3rem; padding: 0 0.8rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); color: var(--ink); font: inherit; }
+.card input:not([type="checkbox"]), .login input, #account-password { display: block; width: 100%; min-height: 2.5rem; margin-top: 0.3rem; padding: 0 0.8rem; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); color: var(--ink); font: inherit; }
 dd { overflow-wrap: anywhere; }
 pre { margin: 0; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.9rem/1.5 ui-monospace, Consolas, monospace; }
 pre:empty { display: none; }
 @media (max-width: 60rem) { .page { padding: 1.1rem; } }
+
+.login { display: grid; place-items: center; padding: 1.5rem; }
+.login-card { display: grid; justify-items: center; gap: 0.7rem; width: min(26rem, 100%); padding: 2.2rem 2rem 1.6rem; border: 1px solid var(--line); border-radius: 14px; background: rgb(51 35 59 / 0.82); text-align: center; }
+.login-card form { width: 100%; margin-top: 0.8rem; text-align: left; }
+.login-card label { display: block; margin-top: 0.8rem; color: var(--soft); }
+.login-card .note { margin: 0.3rem 0 0; }
+.login-card .button { width: 100%; margin-top: 1.2rem; }
+.login-card .link { min-height: 2.4rem; }
+.login-card .aside { width: 100%; padding-top: 1rem; border-top: 1px solid var(--line); }
+.login-card a { color: var(--ink); text-underline-offset: 3px; text-decoration-color: var(--edge); }
+.secret { position: relative; }
+.login .secret input { padding-right: 4rem; }
+.secret button { position: absolute; right: 0.3rem; top: 50%; transform: translateY(-50%); min-height: 2rem; padding: 0 0.6rem; border: 0; border-radius: 6px; background: none; color: var(--soft); }
+.secret button:hover { color: var(--ink); }

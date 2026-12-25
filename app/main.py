@@ -6,11 +6,14 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from api.routes.accounts import page_router
+from api.routes.accounts import router as accounts_router
 from api.routes.demo import WEB
+from api.routes.demo import page as demo_page
 from api.routes.demo import router as demo_router
 from api.routes.tasks import router as tasks_router
-from api.routes.workspace import page_router
 from api.routes.workspace import router as workspace_router
+from app.accounts import Accounts
 from app.config import Settings, get_settings
 from app.limits import BodyLimit, VisitorLimit
 from app.logging_config import configure_logging
@@ -41,12 +44,19 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.visitor_limit = VisitorLimit(
         settings.demo_runs_per_minute, settings.demo_runs_per_minute_total
     )
+    app.state.settings = settings
     app.add_middleware(BodyLimit)
     if not settings.page_only:
         app.state.desk = RunDesk(settings)
         app.include_router(tasks_router, dependencies=[Depends(require_access_key)])
-        app.include_router(workspace_router, dependencies=[Depends(require_access_key)])
+        app.state.accounts = Accounts(settings.workspace_dir)
+        # Attempts per minute: for one address or email, or one account, and for everyone.
+        app.state.attempts = {"sign_in": VisitorLimit(10, 120), "confirm": VisitorLimit(5, 60)}
+        app.include_router(accounts_router)
+        app.include_router(workspace_router)
         app.include_router(page_router)
+    else:
+        app.add_api_route("/", demo_page, include_in_schema=False)
     app.include_router(demo_router)
     app.mount("/static", StaticFiles(directory=WEB), name="static")
 
