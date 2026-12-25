@@ -1,7 +1,8 @@
 """Records every model and research reply of a run, in order, for exact replay.
 
 Prompts are kept only as fingerprints. A recording has one JSON object per line: a ``run`` header,
-then ``llm`` and ``research`` replies, and a ``resume`` mark wherever the run was continued.
+then ``llm`` and ``research`` replies, a ``stop`` where a limit or cancellation ended the run, a
+``resume`` mark wherever it was continued, and the final ``decision`` if one was needed.
 """
 
 import hashlib
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 
 from llm.base import LLMProvider, LLMResult
 from llm.exceptions import LLMExecutionError
+from llm.run_control import active_control
 from research.base import RESULTS_PER_SEARCH, ResearchProvider
 from research.crossref import ResearchRetrievalError
 
@@ -27,7 +29,6 @@ RECORDED_SETTINGS = (
     "llm_max_prompt_tokens",
     "max_retries",
     "max_plan_tasks",
-    "max_llm_requests_per_run",
 )
 _TODAY = re.compile(r"Today's date is \d{4}-\d{2}-\d{2}")
 
@@ -42,6 +43,10 @@ def research_fingerprint(query: str, limit: int) -> str:
     return _digest([query, limit])
 
 
+def answer_fingerprint(text: str) -> str:
+    return _digest(text)
+
+
 def _digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
@@ -54,12 +59,15 @@ class Recorder:
         self._working = True
 
     @classmethod
-    def start(cls, path: Path, request: str, settings: Any) -> "Recorder":
+    def start(
+        cls, path: Path, request: str, settings: Any, *, require_approval: bool = False
+    ) -> "Recorder":
         recorder = cls(path)
         header = {
             "kind": "run",
             "version": VERSION,
             "request": request,
+            "require_approval": require_approval,
             "settings": {name: getattr(settings, name) for name in RECORDED_SETTINGS},
         }
         recorder._write(header, mode="w")
@@ -118,12 +126,26 @@ class RecordingLLM:
         mock_response: Any = None,
     ) -> LLMResult:
         def call() -> LLMResult:
-            return self.provider.generate(
-                messages,
-                agent_name=agent_name,
-                response_schema=response_schema,
-                mock_response=mock_response,
-            )
+            control = active_control.get()
+            if control:
+                control.check()
+                before = control.requests
+            metadata = None
+            try:
+                result = self.provider.generate(
+                    messages,
+                    agent_name=agent_name,
+                    response_schema=response_schema,
+                    mock_response=mock_response,
+                )
+                metadata = result.metadata
+                return result
+            except LLMExecutionError as exc:
+                metadata = exc.metadata
+                raise
+            finally:
+                if control:
+                    control.settle(before, metadata)
 
         recorder = active_recorder.get()
         if recorder is None:
@@ -162,6 +184,8 @@ class RecordingResearch:
         return self.provider.name
 
     def search(self, query: str, *, limit: int = RESULTS_PER_SEARCH) -> list[dict[str, Any]]:
+        if control := active_control.get():
+            control.check()
         recorder = active_recorder.get()
         if recorder is None:
             return self.provider.search(query, limit=limit)

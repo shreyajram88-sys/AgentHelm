@@ -30,6 +30,7 @@ class SavedRun(BaseModel):
     reviewer_feedback: list[ReviewFeedback] = Field(default_factory=list)
     retry_count: int = 0
     final_response: str = ""
+    pending_answer: str = ""
     error: str | None = None
     error_category: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)

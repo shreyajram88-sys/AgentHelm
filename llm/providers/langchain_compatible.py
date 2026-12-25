@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from llm.base import LLMExecutionMetadata, LLMResult
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
 from llm.pacing import ASSUMED_REPLY_TOKENS, TokenBudget
+from llm.run_control import active_control
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 CHARS_PER_TOKEN = 4  # Rough estimate; avoids downloading a model-specific tokenizer.
@@ -28,6 +29,14 @@ PLAIN_REPLY_NOTE = (
     "Reply again as plain text, not JSON, giving only the content itself in at most 600 words."
 )
 logger = logging.getLogger(__name__)
+
+
+def _sleep(seconds: float) -> None:
+    control = active_control.get()
+    if control:
+        control.wait(seconds)
+    else:
+        time.sleep(seconds)
 
 
 def _estimated_tokens(messages: Sequence[Any]) -> float:
@@ -151,6 +160,8 @@ class LangChainCompatibleProvider:
                 self._check_prompt_size(messages)
                 prompt_tokens = _estimated_tokens(attempt_messages)
                 waited += self._pace(prompt_tokens, agent_name, waited)
+                if control := active_control.get():
+                    control.begin_request()
                 content, raw = self._invoke(attempt_messages, attempt_schema)
                 if attempt_schema is not response_schema:
                     content = from_plain_text(content)
@@ -203,7 +214,7 @@ class LangChainCompatibleProvider:
                     )
                     rate_limit_waits += 1
                     waited += requested_wait
-                    time.sleep(requested_wait)
+                    _sleep(requested_wait)
                     continue
 
             if (
@@ -249,7 +260,7 @@ class LangChainCompatibleProvider:
                     },
                 )
                 retries += 1
-                time.sleep(delay)
+                _sleep(delay)
                 continue
 
             metadata = LLMExecutionMetadata(
@@ -282,7 +293,7 @@ class LangChainCompatibleProvider:
                 "wait_seconds": round(wait, 1),
             },
         )
-        time.sleep(wait)
+        _sleep(wait)
         return wait
 
     def _check_prompt_size(self, messages: Sequence[Any]) -> None:

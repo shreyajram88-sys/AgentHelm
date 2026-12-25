@@ -20,7 +20,8 @@ def _sent_back(report: Recheck) -> list[str]:
 
 
 def _outcome(report: Recheck) -> str:
-    return "published" if report.result["status"] == "completed" else "not published"
+    names = {"completed": "published", "awaiting_approval": "waiting for approval"}
+    return names.get(report.result["status"], "not published")
 
 
 def show(result: Fork) -> None:
@@ -33,8 +34,8 @@ def show(result: Fork) -> None:
     for feedback in caught:
         print(f"Caught: {feedback}")
     print(f"AFTER: {outcome}")
-    if result.after.result["status"] != "completed":
-        print(result.after.stopped or result.after.result["error"])
+    if problem := result.after.stopped or result.after.result["error"]:
+        print(problem)
     if result.after.stand_in:
         print(f"(The original {result.after.stand_in} reply is standing in for a real correction.)")
     if result.after.changed:

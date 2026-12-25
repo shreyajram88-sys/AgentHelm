@@ -97,8 +97,12 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
     max_retries: int = Field(default=2, ge=0, le=5)
-    # Stops one run from using up a daily provider allowance; checked before each task.
-    max_llm_requests_per_run: int = Field(default=40, ge=1)
+    # Limits for one live run, checked before every model request; 0 turns a limit off.
+    max_llm_requests_per_run: int = Field(default=40, ge=0)
+    max_run_tokens: int = Field(default=60_000, ge=0)
+    max_run_seconds: float = Field(default=900, ge=0)
+    # Hold every finished answer until a person approves, edits or rejects it.
+    require_approval: bool = False
     # Live runs are saved here after every step so they can be resumed; empty turns it off.
     run_store_dir: str = "runs"
     max_plan_tasks: int = Field(default=6, ge=1, le=20)

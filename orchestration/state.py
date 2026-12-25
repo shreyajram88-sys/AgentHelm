@@ -1,7 +1,8 @@
 """Typed, serializable workflow state and task schemas."""
 
+from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, model_validator
@@ -108,6 +109,23 @@ class ReviewFeedback(BaseModel):
     llm_metadata: LLMExecutionMetadata | None = None
 
 
+class Decision(BaseModel):
+    """What a person decided about an answer that was waiting for approval."""
+
+    action: Literal["approve", "edit", "reject"]
+    reason: str = Field(default="", max_length=2000)
+    text: str = Field(default="", max_length=50_000)
+    decided_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @model_validator(mode="after")
+    def must_be_complete(self) -> "Decision":
+        if (self.action == "edit") != bool(self.text.strip()):
+            raise ValueError("An edit needs the new text, and only an edit may have one")
+        if self.action == "reject" and not self.reason.strip():
+            raise ValueError("A rejection needs a reason")
+        return self
+
+
 class AgentOutput(BaseModel):
     task_id: str
     agent_name: str
@@ -132,6 +150,7 @@ class WorkflowState(TypedDict, total=False):
     reviewer_feedback: list[ReviewFeedback]
     retry_count: int
     final_response: str
+    pending_answer: str  # Finished, but waiting for approval.
     error: str | None
     error_category: str | None
     metadata: dict[str, Any]
@@ -159,6 +178,7 @@ def new_workflow_state(user_request: str, task_id: str | None = None) -> Workflo
         "reviewer_feedback": [],
         "retry_count": 0,
         "final_response": "",
+        "pending_answer": "",
         "error": None,
         "error_category": None,
         "metadata": {},

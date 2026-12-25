@@ -8,6 +8,14 @@ from pydantic import BaseModel, Field
 class TaskRequest(BaseModel):
     task: str = Field(min_length=1, max_length=20_000)
     execution_mode: Literal["mock", "live"] | None = None
+    # Can only add an approval step; the server's own setting cannot be turned off here.
+    require_approval: bool = False
+
+
+class DecisionRequest(BaseModel):
+    action: Literal["approve", "edit", "reject"]
+    reason: str = ""
+    text: str = ""
 
 
 class TaskResponse(BaseModel):
@@ -15,6 +23,7 @@ class TaskResponse(BaseModel):
     status: str
     execution_mode: Literal["mock", "live"] = "mock"
     final_response: str = ""
+    pending_answer: str = ""
     error: str | None = None
     error_category: str | None = None
 

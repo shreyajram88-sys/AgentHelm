@@ -33,7 +33,8 @@ def main(arguments: list[str] | None = None) -> None:
         print(f"[{task.assigned_specialist.value}] {task.description} -> {task.status.value}")
     for review in result["reviewer_feedback"]:
         print(f"[reviewer] {review.decision.value}: {review.feedback}")
-    failure = (report and report.stopped) or result["error"]
+    waiting = "it is waiting for approval." if result["status"] == "awaiting_approval" else None
+    failure = (report and report.stopped) or result["error"] or waiting or "it was rejected."
     print("\n" + (result["final_response"] or f"Nothing was published: {failure}"))
     print(f"\nReplayed {len(result['llm_executions'])} recorded model steps with 0 API requests.")
     if report:

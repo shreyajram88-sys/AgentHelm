@@ -18,15 +18,17 @@ from pydantic import BaseModel
 from app.config import Settings
 from llm.base import LLMExecutionMetadata, LLMProvider, LLMResult
 from llm.exceptions import LLMErrorCategory, LLMExecutionError
-from orchestration.graph import build_workflow
+from llm.run_control import RunStopped
+from orchestration.graph import WorkflowRuntime, build_workflow
 from orchestration.recording import (
     RECORDED_SETTINGS,
     VERSION,
+    answer_fingerprint,
     llm_fingerprint,
     research_fingerprint,
 )
 from orchestration.run_store import RunStore
-from orchestration.state import WorkflowState
+from orchestration.state import Decision, WorkflowState
 from research.base import ResearchProvider
 from research.crossref import ResearchRetrievalError
 from tools.registry import build_default_registry
@@ -86,7 +88,9 @@ class Fork:
 
 
 def _label(entry: dict[str, Any]) -> str:
-    return {"llm": entry.get("agent_name", ""), "research": "search"}.get(entry["kind"], "resume")
+    return {"llm": entry.get("agent_name", ""), "research": "search"}.get(
+        entry["kind"], entry["kind"]
+    )
 
 
 class _Player:
@@ -107,14 +111,14 @@ class _Player:
         self.changed: list[Step] = []
         self.skipped: list[Step] = []
 
-    def next_is_resume(self) -> bool:
+    def next_is(self, kind: str) -> bool:
         remaining = self.entries[self.position :]
-        return bool(remaining) and remaining[0]["kind"] == "resume"
+        return bool(remaining) and remaining[0]["kind"] == kind
 
-    def skip_to_resume(self) -> None:
-        """Pass over replies the changed code no longer wants before the next resume, if any."""
+    def skip_to(self, kind: str) -> None:
+        """Pass over entries the changed code no longer wants before the next ``kind``, if any."""
         for index in range(self.position, len(self.entries)):
-            if self.entries[index]["kind"] == "resume":
+            if self.entries[index]["kind"] == kind:
                 self._skip_to(index)
                 return
 
@@ -124,8 +128,12 @@ class _Player:
 
     def take(self, kind: str, label: str, fingerprint: str) -> dict[str, Any] | None:
         """Return the reply to use, or None if a live provider must be asked."""
-        if self.next_is_resume():
+        if self.next_is("resume"):
             raise _Interrupted
+        if self.next_is("stop"):
+            stop = self.entries[self.position]
+            self.position += 1
+            raise RunStopped(stop["status"], stop["category"], stop["message"])
         if not self.exact:
             index = self._next_for(label, fingerprint if self.live else None)
             if index is None and self.live:
@@ -157,7 +165,7 @@ class _Player:
 
     def _next_for(self, label: str, fingerprint: str | None) -> int | None:
         for index in range(self.position, len(self.entries)):
-            if self.entries[index]["kind"] == "resume":
+            if self.entries[index]["kind"] not in {"llm", "research"}:
                 break
             entry = self.entries[index]
             if _label(entry) == label and fingerprint in (None, entry["fingerprint"]):
@@ -244,7 +252,7 @@ def _load(path: Path | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         raise ReplayError("The recording could not be read; it may be damaged.") from None
     if version != VERSION:
         raise ReplayError(f"Recording version {version} is not supported.")
-    if not set(kinds) <= {"llm", "research", "resume"}:
+    if not set(kinds) <= {"llm", "research", "stop", "resume", "decision"}:
         raise ReplayError("The recording could not be read; it contains unknown steps.")
     return header, entries
 
@@ -268,7 +276,16 @@ def _play(
         raise ReplayError("The recording could not be read; it may be damaged.") from None
     # Copying skips the check that live mode has a key: a replay has no use for one.
     settings = Settings(_env_file=None, mock_mode=True).model_copy(
-        update={**limits, "mock_mode": False, "run_store_dir": save_to}
+        update={
+            **limits,
+            "mock_mode": False,
+            "run_store_dir": save_to,
+            # Recorded stops are repeated where they happened; live forks have their own cap.
+            "max_llm_requests_per_run": 0,
+            "max_run_tokens": 0,
+            "max_run_seconds": 0,
+            "require_approval": header.get("require_approval", False),
+        }
     )
     runtime = build_workflow(
         settings,
@@ -282,13 +299,16 @@ def _play(
         while True:
             try:
                 state = runtime.resume(task_id) if resuming else runtime.run(request, task_id)
+                if state["status"] == "awaiting_approval":
+                    stopped = _decide(runtime, player, state)
+                    break
                 if state["status"] == "completed" and not exact:
                     break
             except _Interrupted:
                 pass
             if not exact:
-                player.skip_to_resume()
-            if not player.next_is_resume():
+                player.skip_to("resume")
+            if not player.next_is("resume"):
                 break
             player.position += 1
             resuming = True
@@ -297,6 +317,20 @@ def _play(
     except (KeyError, ValueError, RuntimeError):
         raise ReplayError("The recording does not describe a valid run.") from None
     return runtime.get_task(task_id), player, stopped
+
+
+def _decide(runtime: WorkflowRuntime, player: _Player, state: WorkflowState) -> str | None:
+    """Apply the recorded decision, but only to the very answer it was made about."""
+    if not player.exact:
+        player.skip_to("decision")
+    if not player.next_is("decision"):
+        return None
+    entry = player.entries[player.position]
+    if entry["answer"] != answer_fingerprint(state["pending_answer"]):
+        return "The answer is not the one that was decided on, so it needs a new approval."
+    player.position += 1
+    runtime.decide(state["task_id"], Decision.model_validate(entry["decision"]))
+    return None
 
 
 def replay_run(directory: str | Path, task_id: str) -> WorkflowState:
@@ -317,7 +351,7 @@ def _recheck(
     unused = [
         (number, _label(entry))
         for number, entry in enumerate(entries, 1)
-        if number > player.position and entry["kind"] != "resume"
+        if number > player.position and entry["kind"] in {"llm", "research"}
     ]
     return Recheck(result, player.changed, [*player.skipped, *unused], stopped, player.stood_in)
 

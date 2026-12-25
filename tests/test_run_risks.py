@@ -91,7 +91,7 @@ def test_invented_number_in_the_final_step_is_rejected(run_live):
 def test_run_stops_at_its_request_limit(run_live):
     llm = ScriptedLLM([planned(f"w{i}", "writing") for i in range(5)])
     result = run_live(llm, max_llm_requests_per_run=5)
-    assert result["status"] == "failed"
+    assert result["status"] == "stopped_budget"
     assert result["error_category"] == "request_limit"
     assert len(llm.calls) == 5  # The plan and two tasks with their reviews.
 

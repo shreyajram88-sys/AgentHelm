@@ -3,11 +3,17 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import ValidationError
 
-from api.schemas.task import TaskDetailResponse, TaskRequest, TaskResponse
+from api.schemas.task import DecisionRequest, TaskDetailResponse, TaskRequest, TaskResponse
 from app.dependencies import get_runtime
-from orchestration.graph import DuplicateRun, RunNotResumable, WorkflowRuntime
-from orchestration.state import WorkflowState
+from orchestration.graph import (
+    DuplicateRun,
+    NotAwaitingApproval,
+    RunNotResumable,
+    WorkflowRuntime,
+)
+from orchestration.state import Decision, WorkflowState
 
 router = APIRouter(tags=["tasks"])
 
@@ -24,7 +30,7 @@ _PROVIDER_ERROR_STATUS = {
     "ungrounded_citation": 502,
     "uncited_answer": 502,
     "unsupported_number": 502,
-    "request_limit": 503,
+    "repeated_output": 502,
     "plan_limit": 502,
 }
 
@@ -42,7 +48,11 @@ def create_task(
             detail="Requested execution mode conflicts with server configuration.",
         )
     try:
-        result = runtime.run(payload.task, idempotency_key=idempotency_key)
+        result = runtime.run(
+            payload.task,
+            idempotency_key=idempotency_key,
+            require_approval=payload.require_approval,
+        )
     except DuplicateRun as exc:
         raise HTTPException(
             status_code=409,
@@ -88,9 +98,51 @@ def _task_response(result: WorkflowState, configured_mode: str) -> TaskResponse:
         status=result["status"],
         execution_mode=configured_mode,
         final_response=result.get("final_response", ""),
+        pending_answer=result.get("pending_answer", ""),
         error=result.get("error"),
         error_category=result.get("error_category"),
     )
+
+
+@router.post("/tasks/{task_id}/cancel", status_code=202)
+def cancel_task(
+    task_id: str, runtime: Annotated[WorkflowRuntime, Depends(get_runtime)]
+) -> dict[str, str]:
+    """Stop a run before its next model request; a request already sent is not interrupted."""
+    if not runtime.cancel(task_id):
+        if runtime.get_task(task_id) is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(status_code=409, detail="The run is not running.")
+    return {"task_id": task_id, "status": "cancelling"}
+
+
+@router.post("/tasks/{task_id}/decision", response_model=TaskResponse)
+def decide_task(
+    task_id: str,
+    payload: DecisionRequest,
+    runtime: Annotated[WorkflowRuntime, Depends(get_runtime)],
+) -> TaskResponse:
+    """Approve, edit or reject an answer that is waiting for approval."""
+    try:
+        result = runtime.decide(task_id, Decision(**payload.model_dump()))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Task not found") from exc
+    except (NotAwaitingApproval, RunNotResumable) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValidationError as exc:
+        detail = "; ".join(item["msg"] for item in exc.errors())
+        raise HTTPException(status_code=422, detail=detail) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _task_response(result, "mock" if runtime.settings.mock_mode else "live")
+
+
+@router.get("/tasks/running")
+def list_running(
+    runtime: Annotated[WorkflowRuntime, Depends(get_runtime)],
+) -> dict[str, list[str]]:
+    """List the IDs of runs in progress, for example to cancel one."""
+    return {"task_ids": runtime.running()}
 
 
 @router.get("/tasks/{task_id}", response_model=TaskDetailResponse)
@@ -106,6 +158,7 @@ def get_task(
         status=result["status"],
         execution_mode="mock" if runtime.settings.mock_mode else "live",
         final_response=result.get("final_response", ""),
+        pending_answer=result.get("pending_answer", ""),
         error=result.get("error"),
         error_category=result.get("error_category"),
         plan=[item.model_dump(mode="json") for item in plan],

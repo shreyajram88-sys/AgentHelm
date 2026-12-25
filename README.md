@@ -10,7 +10,8 @@ AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans 
 - Pydantic schemas for plans, subtasks, outputs, review decisions, and API payloads.
 - Research, Analysis, Writing, Reviewer, and Supervisor roles.
 - Authorized calculator, text analysis, document reader, and deterministic research mock tools.
-- FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`, `POST /tasks/{task_id}/resume`.
+- FastAPI endpoints: `GET /health`, `POST /tasks`, `GET /tasks/{task_id}`, `GET /tasks/running`, and `POST /tasks/{task_id}/resume`, `/cancel` and `/decision`.
+- Limits on requests, tokens and time for each run, cancelling, and optional human approval before an answer is published.
 - Groq primary-provider path through the existing OpenAI-compatible LangChain client, optional OpenAI compatibility, and deterministic mock mode.
 - Crossref scholarly metadata retrieval for live research, separate from the LLM provider; no Crossref API key is required.
 
@@ -89,6 +90,37 @@ Adding `--live` to a fork asks the configured model only for the steps that chan
 
 To make sure a repeated request does not start a second run, send an `Idempotency-Key` header with `POST /tasks`. The same key returns the first run, even after a restart. A failed run is returned too; continue it with `/resume`, or use a new key to start again.
 
+### Limits, cancelling and approval
+
+Each live run has three limits, checked before every model request, retries included. A run that reaches one ends as `stopped_budget`; resuming it keeps the approved steps and gives it a fresh allowance. Set a limit to 0 to turn it off.
+
+| Setting | Default |
+|---|---|
+| `AGENTHELM_MAX_LLM_REQUESTS_PER_RUN` | 40 |
+| `AGENTHELM_MAX_RUN_TOKENS` | 60000 |
+| `AGENTHELM_MAX_RUN_SECONDS` | 900 |
+
+The token limit counts what the provider reports, so the last reply can pass it, and refused or malformed replies are not counted. A request already sent is not interrupted when time runs out. A run also ends if an agent answers a rejection with the same text again, unless the reviewer suggested a new search.
+
+`GET /tasks/running` lists the runs in progress, and `POST /tasks/{task_id}/cancel` stops one before its next request. A run that needs no more requests still finishes.
+
+To decide yourself whether an answer is published, send `"require_approval": true` with `POST /tasks`, or set `AGENTHELM_REQUIRE_APPROVAL=true` for every run. The run then ends as `awaiting_approval`, with the text in `pending_answer`. Decide with `POST /tasks/{task_id}/decision`, sending one of:
+
+```json
+{"action": "approve"}
+{"action": "reject", "reason": "Off topic"}
+{"action": "edit", "text": "The corrected text, still citing its DOIs"}
+```
+
+An edit must pass the same citation and number checks as the original. Saved runs can also be decided without a server:
+
+```powershell
+python -m examples.decide_run TASK_ID
+python -m examples.decide_run TASK_ID --approve
+```
+
+The API has no sign-in yet, so anyone who can reach it can cancel runs and approve answers. Keep it on your own computer.
+
 ## Tests and lint
 
 GitHub Actions runs these checks and the mock demo on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.
@@ -108,6 +140,6 @@ Task detail responses include assumptions and missing information, agent/reviewe
 
 ## Roadmap
 
-Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory, persistent checkpoints, and human approval interrupts. Later phases may add tracing, dashboards, Docker, and cloud deployment. Those are not part of this implementation.
+Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory and persistent checkpoints. Later phases may add tracing, dashboards, Docker, and cloud deployment. Those are not part of this implementation.
 
 

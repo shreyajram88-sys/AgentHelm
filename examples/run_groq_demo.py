@@ -38,6 +38,12 @@ def main() -> None:
             "Research approaches to improving LLM application reliability, compare them, "
             "and prepare a technical summary."
         )
+    if result["status"] == "awaiting_approval":
+        print(result["pending_answer"])
+        print(
+            f"\nNot published yet. Decide with: python -m examples.decide_run {result['task_id']}"
+        )
+        return
     if result["status"] != "completed":
         hint = f" Continue with --live --resume {result['task_id']}" if args.live else ""
         raise SystemExit(f"Workflow failed: {result.get('error')}{hint}")

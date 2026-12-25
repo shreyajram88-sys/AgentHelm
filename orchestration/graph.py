@@ -13,13 +13,20 @@ from agents.supervisor import SupervisorAgent
 from llm.base import LLMProvider
 from llm.exceptions import LLMExecutionError
 from llm.factory import create_llm_provider
+from llm.run_control import RunControl, RunStopped, active_control
 from orchestration.grounding import citation_problem, with_references
-from orchestration.recording import Recorder, RecordingLLM, active_recorder
+from orchestration.recording import (
+    Recorder,
+    RecordingLLM,
+    active_recorder,
+    answer_fingerprint,
+)
 from orchestration.retry import retries_exhausted
 from orchestration.routing import next_ready_task
 from orchestration.run_store import RunStore
 from orchestration.state import (
     AgentOutput,
+    Decision,
     ExecutionPlan,
     ReviewerDecision,
     Specialist,
@@ -36,8 +43,17 @@ from tools.registry import ToolRegistry
 logger = logging.getLogger(__name__)
 
 
+# A run in any other state was interrupted while working.
+FINAL_STATUSES = {"completed", "rejected", "awaiting_approval"}
+STOPPED_STATUSES = {"failed", "stopped_budget", "cancelled"}
+
+
 class RunNotResumable(RuntimeError):
-    """The run is already completed or still running."""
+    """The run is still running, or needs no further work."""
+
+
+class NotAwaitingApproval(RuntimeError):
+    """The run has no answer waiting for a decision."""
 
 
 class DuplicateRun(RuntimeError):
@@ -55,10 +71,6 @@ def _keyed_task_id(key: str) -> str:
     return f"key-{hashlib.sha256(key.encode()).hexdigest()[:32]}"
 
 
-def _request_count(state: WorkflowState) -> int:
-    return sum(1 + call.retry_count for call in state.get("llm_executions", []))
-
-
 class WorkflowRuntime:
     """Invokes the compiled graph and retains task snapshots for the basic API."""
 
@@ -68,16 +80,24 @@ class WorkflowRuntime:
         self.tasks: dict[str, WorkflowState] = {}
         saves = settings.run_store_dir and not settings.mock_mode
         self.store = RunStore(settings.run_store_dir) if saves else None
-        self._active: set[str] = set()
+        self._active: dict[str, RunControl] = {}
         self._lock = threading.Lock()
 
     def run(
-        self, request: str, task_id: str | None = None, *, idempotency_key: str | None = None
+        self,
+        request: str,
+        task_id: str | None = None,
+        *,
+        idempotency_key: str | None = None,
+        require_approval: bool = False,
     ) -> WorkflowState:
         """Start a run, or return the earlier one if its idempotency key was already used."""
         if idempotency_key is not None:
             task_id = _keyed_task_id(idempotency_key)
         state = new_workflow_state(request, task_id)
+        require_approval = require_approval or self.settings.require_approval
+        if require_approval:
+            state["metadata"] = {"approval_required": True}
         try:
             self._claim(state["task_id"])
         except RunNotResumable as exc:
@@ -92,9 +112,10 @@ class WorkflowRuntime:
                 self._release(state["task_id"])
                 return earlier
         path = self.store.recording_path(state["task_id"]) if self.store else None
-        return self._execute(
-            state, Recorder.start(path, state["user_request"], self.settings) if path else None
+        recorder = path and Recorder.start(
+            path, state["user_request"], self.settings, require_approval=require_approval
         )
+        return self._execute(state, recorder)
 
     def _earlier_run(self, state: WorkflowState) -> WorkflowState | None:
         task_id = state["task_id"]
@@ -103,19 +124,20 @@ class WorkflowRuntime:
             return None
         if earlier["user_request"] != state["user_request"]:
             raise DuplicateRun("That key was already used for a different request.", task_id)
-        if earlier["status"] not in {"completed", "failed"}:
+        if earlier["status"] not in FINAL_STATUSES | STOPPED_STATUSES:
             raise DuplicateRun("That request was interrupted; resume it instead.", task_id)
         return earlier
 
     def resume(self, task_id: str) -> WorkflowState:
-        """Continue a failed or interrupted run, keeping every approved step."""
+        """Continue a failed, stopped or interrupted run, keeping every approved step."""
         self._claim(task_id)
         try:
             state = self.get_task(task_id)
             if state is None:
                 raise KeyError(task_id)
-            if state["status"] == "completed":
-                raise RunNotResumable("The run is already completed.")
+            if state["status"] in FINAL_STATUSES:
+                status = state["status"].replace("_", " ")
+                raise RunNotResumable(f"The run is already {status}.")
             planned = state.get("metadata", {}).get("plan_validated", False)
             state = {
                 **state,
@@ -129,10 +151,6 @@ class WorkflowRuntime:
                 ],
                 "error": None,
                 "error_category": None,
-                "metadata": {
-                    **state.get("metadata", {}),
-                    "requests_before_resume": _request_count(state),
-                },
             }
         except BaseException:
             self._release(task_id)
@@ -140,33 +158,123 @@ class WorkflowRuntime:
         path = self.store.recording_path(task_id) if self.store else None
         return self._execute(state, Recorder.resume(path) if path else None)
 
+    def decide(self, task_id: str, decision: Decision) -> WorkflowState:
+        """Publish, edit or reject an answer that is waiting for approval."""
+        self._claim(task_id)
+        try:
+            state = self.get_task(task_id)
+            if state is None:
+                raise KeyError(task_id)
+            if state["status"] != "awaiting_approval":
+                raise NotAwaitingApproval("The run has no answer waiting for a decision.")
+            pending = state["pending_answer"]
+            answer = {"approve": pending, "reject": ""}.get(decision.action)
+            if answer is None:
+                # The reference list is always rebuilt from the retrieved papers.
+                text = decision.text.split("\n## References")[0].strip()
+                if problem := _answer_problem(state, text):
+                    raise ValueError(problem[1])
+                answer = with_references(text, _all_papers(state))
+            if self.store and (path := self.store.recording_path(task_id)) and path.is_file():
+                Recorder(path).add(
+                    {
+                        "kind": "decision",
+                        "answer": answer_fingerprint(pending),
+                        "decision": decision.model_dump(mode="json"),
+                    }
+                )
+            return self._keep(
+                {
+                    **state,
+                    "status": "rejected" if decision.action == "reject" else "completed",
+                    "final_response": answer,
+                    "pending_answer": "",
+                    "metadata": {
+                        **state["metadata"],
+                        "decision": decision.model_dump(mode="json", exclude={"text"}),
+                    },
+                }
+            )
+        finally:
+            self._release(task_id)
+
+    def cancel(self, task_id: str) -> bool:
+        """Ask a running run to stop before its next request; return whether it was running."""
+        with self._lock:
+            control = self._active.get(task_id)
+        if control is None:
+            return False
+        control.cancel()
+        return True
+
+    def running(self) -> list[str]:
+        with self._lock:
+            return list(self._active)
+
     def _claim(self, task_id: str) -> None:
+        limits = self.settings
+        control = (
+            RunControl()
+            if limits.mock_mode
+            else RunControl(
+                limits.max_llm_requests_per_run, limits.max_run_tokens, limits.max_run_seconds
+            )
+        )
         with self._lock:
             if task_id in self._active:
                 raise RunNotResumable("The run is still in progress.")
-            self._active.add(task_id)
+            self._active[task_id] = control
 
     def _release(self, task_id: str) -> None:
         with self._lock:
-            self._active.discard(task_id)
+            self._active.pop(task_id, None)
 
     def _execute(self, state: WorkflowState, recorder: Recorder | None) -> WorkflowState:
         """Run a claimed task, keeping a snapshot after every step."""
         task_id = state["task_id"]
         config = {"configurable": {"thread_id": task_id}}
-        token = active_recorder.set(recorder)
+        recorder_token = active_recorder.set(recorder)
+        control_token = active_control.set(self._active[task_id])
+        latest = state
         try:
             for snapshot in self.graph.stream(state, config=config, stream_mode="values"):
-                self.tasks[task_id] = snapshot
-                if self.store:
-                    self.store.save(snapshot)
-            return self.tasks[task_id]
+                latest = self._keep(_held_for_approval(snapshot))
+            return latest
+        except RunStopped as stop:
+            if recorder:
+                recorder.add(
+                    {
+                        "kind": "stop",
+                        "status": stop.status,
+                        "category": stop.category,
+                        "message": stop.message,
+                    }
+                )
+            return self._keep(
+                {
+                    **latest,
+                    "status": stop.status,
+                    "error": stop.message,
+                    "error_category": stop.category,
+                }
+            )
         finally:
-            active_recorder.reset(token)
+            active_control.reset(control_token)
+            active_recorder.reset(recorder_token)
             self._release(task_id)
 
+    def _keep(self, state: WorkflowState) -> WorkflowState:
+        self.tasks[state["task_id"]] = state
+        if self.store:
+            self.store.save(state)
+        return state
+
     def get_task(self, task_id: str) -> WorkflowState | None:
-        return self.tasks.get(task_id) or (self.store.load(task_id) if self.store else None)
+        state = self.tasks.get(task_id)
+        # A waiting run may have been decided by another process, such as the command line.
+        if self.store and (state is None or state["status"] == "awaiting_approval"):
+            state = self.store.load(task_id) or state
+        return state
 
 
 def _papers_from(outputs: list[AgentOutput], task_ids: set[str]) -> list[dict[str, Any]]:
@@ -176,6 +284,28 @@ def _papers_from(outputs: list[AgentOutput], task_ids: set[str]) -> list[dict[st
         if output.task_id in task_ids:
             papers = merge_records(papers, selected_evidence(output.structured_data))
     return papers
+
+
+def _all_papers(state: WorkflowState) -> list[dict[str, Any]]:
+    outputs = state.get("agent_outputs", [])
+    return _papers_from(outputs, {item.task_id for item in outputs})
+
+
+def _answer_problem(state: WorkflowState, text: str) -> tuple[str, str] | None:
+    sources = [source for item in state.get("agent_outputs", []) for source in item.sources]
+    return citation_problem(text, sources, state["user_request"], _all_papers(state))
+
+
+def _held_for_approval(state: WorkflowState) -> WorkflowState:
+    """Move a finished answer out of ``final_response`` if a person must decide first."""
+    if state["status"] != "completed" or not state["metadata"].get("approval_required"):
+        return state
+    return {
+        **state,
+        "status": "awaiting_approval",
+        "pending_answer": state["final_response"],
+        "final_response": "",
+    }
 
 
 def _upstream_ids(task: Subtask, subtasks: list[Subtask]) -> set[str]:
@@ -279,13 +409,6 @@ def build_workflow(
             if all_complete:
                 return {"status": "ready_for_synthesis", "current_subtask_id": ""}
             return {"status": "failed", "error": "No ready task; dependencies are unresolved."}
-        requests = _request_count(state) - state["metadata"].get("requests_before_resume", 0)
-        if requests >= settings.max_llm_requests_per_run and not settings.mock_mode:
-            return {
-                "status": "failed",
-                "error": f"The run stopped after {requests} model requests to protect the limit.",
-                "error_category": "request_limit",
-            }
         updated = [
             item.model_copy(update={"status": TaskStatus.RUNNING})
             if item.task_id == task.task_id
@@ -422,9 +545,19 @@ def build_workflow(
                     "error": None,
                     "error_category": None,
                 }
-            if feedback.decision == ReviewerDecision.REVISION_REQUIRED and not retries_exhausted(
-                task.retry_count, settings.max_retries
-            ):
+            may_retry = feedback.decision == ReviewerDecision.REVISION_REQUIRED and not (
+                retries_exhausted(task.retry_count, settings.max_retries)
+            )
+            # Compared with the last rejected draft, not the last draft: a run may have stopped
+            # after writing one that was never reviewed.
+            draft = {"task_id": task.task_id, "content": output.content.strip()}
+            repeated = metadata.get("sent_back") == draft
+            # A new search can still change a repeated research answer; nothing else will.
+            searching = (
+                task.assigned_specialist == Specialist.RESEARCH and feedback.suggested_search_query
+            )
+            stuck = may_retry and repeated and not searching
+            if may_retry and not stuck:
                 subtasks = [
                     item.model_copy(
                         update={"status": TaskStatus.PENDING, "retry_count": item.retry_count + 1}
@@ -442,7 +575,7 @@ def build_workflow(
                     ],
                     "retry_count": state.get("retry_count", 0) + 1,
                     "revision_target": task.task_id,
-                    "metadata": metadata,
+                    "metadata": {**metadata, "sent_back": draft},
                     "status": "revision_required",
                     "error": None,
                     "error_category": None,
@@ -455,8 +588,11 @@ def build_workflow(
                 ],
                 "metadata": metadata,
                 "status": "failed",
+                "error_category": "repeated_output" if stuck else None,
                 "error": (
-                    "Reviewer retries exhausted"
+                    "The agent repeated an answer that had already been sent back."
+                    if stuck
+                    else "Reviewer retries exhausted"
                     if feedback.decision == ReviewerDecision.REVISION_REQUIRED
                     else "Reviewer rejected the specialist output."
                 ),
@@ -491,17 +627,14 @@ def build_workflow(
         try:
             outputs = state.get("agent_outputs", [])
             subtasks = state.get("subtasks", [])
-            papers = _papers_from(outputs, {item.task_id for item in outputs})
-            sources = [source for item in outputs for source in item.sources]
+            papers = _all_papers(state)
             superseded = frozenset(name for task in subtasks for name in task.dependencies)
             finished = [item for item in outputs if item.task_id not in superseded]
             if (
                 not settings.mock_mode
                 and len(finished) == 1
                 and finished[0].agent_name == Specialist.WRITING.value
-                and not citation_problem(
-                    finished[0].content, sources, state["user_request"], papers
-                )
+                and not _answer_problem(state, finished[0].content)
             ):
                 # Already reviewed; a rewrite would not be, and would cost another request.
                 return {
@@ -519,7 +652,7 @@ def build_workflow(
                     correction=correction,
                 )
                 executions.append(llm_metadata)
-                problem = citation_problem(final, sources, state["user_request"], papers)
+                problem = _answer_problem(state, final)
                 if problem is None:
                     return {
                         "final_response": with_references(final, papers),

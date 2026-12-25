@@ -9,7 +9,7 @@ from tools.registry import build_default_registry
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    settings = Settings(mock_mode=True)
+    settings = Settings(mock_mode=True, require_approval=False)
     runtime = build_workflow(settings, build_default_registry(settings))
     request = (
         "Research three approaches to improving LLM application reliability, compare their "
