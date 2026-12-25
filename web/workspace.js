@@ -67,7 +67,7 @@ function formatted(text) {
 function outputTitle(run) {
   const { kind, version } = run.output;
   if (run.status === "awaiting_approval") return "Answer (waiting for your approval)";
-  if (kind === "answer") return "Published answer";
+  if (kind === "answer") return run.mode === "mock" ? "Sample answer" : "Published answer";
   const working = run.status === "running" ? "In progress" : LABELS[run.status];
   if (kind === "writing") return `Generated draft (v${version}, ${working.toLowerCase()})`;
   if (kind === "analysis") return "Comparison, before the draft is written";
@@ -107,8 +107,9 @@ function draw(run) {
   const text = run.output.text.split("\n\n## References")[0];
   $("output-title").textContent = outputTitle(run);
   const used = Math.round((run.tokens / run.limits.tokens) * 100);
-  $("budget").textContent = run.mode === "mock" ? "Sample answer, not about your question"
+  $("budget").textContent = run.mode === "mock" ? "Mock mode"
     : run.limits.tokens ? `${run.tokens.toLocaleString("en")} / ${run.limits.tokens.toLocaleString("en")} tokens used (${used}%)` : "";
+  $("sample").hidden = run.mode !== "mock";
   $("document").hidden = held;
   $("document").replaceChildren(...formatted(text || "The agents' work appears here as they finish each step."));
   if (held && $("decision").hidden) $("held").value = text;
@@ -196,11 +197,18 @@ async function act(path, body) {
   }
 }
 
+// Leads to the Live card in Settings, which has the key box or says why Live is off.
+async function askForLive() {
+  await go("settings");
+  const card = $("live-card");
+  if (!card) return;
+  card.scrollIntoView({ block: "center" });
+  (card.querySelector("input") || card).focus();
+}
+
 function setMode(next) {
   if (next === "live" && !session.live_available) {
-    toast(session.can_unlock_live
-      ? "Live is for this server's owner. Unlock it in Settings with the access key."
-      : "This server is in mock mode, so live runs are off.");
+    askForLive();
     return;
   }
   mode = next;
@@ -212,9 +220,9 @@ function askForRun() {
   document.body.classList.remove("side-open");
   $("new-problem").textContent = "";
   $("approval").checked = preference("approval") === "yes";
-  $("mode-note").textContent = mode === "live"
-    ? "Live: this uses your Groq allowance and searches Crossref."
-    : "Mock: uses no tokens. The agents work on a built-in sample, so the answer will not be about your question.";
+  $("sample-note").hidden = mode === "live";
+  $("mode-note").hidden = mode !== "live";
+  $("mode-note").textContent = "Live: real AI answers from research papers found on Crossref. It cannot see news or prices. This uses the server owner's model allowance.";
   $("new-dialog").showModal();
 }
 
@@ -261,6 +269,9 @@ function drawSession() {
   $("version").textContent = `v${session.version}`;
   $("who").textContent = $("who").title = session.email;
   $("mode-live").setAttribute("aria-disabled", String(!session.live_available));
+  const how = session.live_available ? "For a real answer, choose Live at the top and start a new run."
+    : session.can_unlock_live ? "For a real answer, unlock Live in Settings." : "Live is switched off on this server.";
+  document.querySelectorAll(".how-live").forEach((node) => { node.textContent = how; });
 }
 
 async function load() {

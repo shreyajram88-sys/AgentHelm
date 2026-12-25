@@ -240,3 +240,10 @@ def test_the_desk_closes_twice_without_harm(tmp_path):
 @pytest.mark.parametrize("status", ["completed", "awaiting_approval"])
 def test_a_run_that_is_just_ending_does_not_jump_back_to_the_writer(status):
     assert _active_agent({"status": status, "current_agent": "writing"}) == "supervisor"
+
+
+def test_sample_answers_are_announced_before_and_after_a_run(desk):
+    page = desk().get("/app").text
+    assert 'id="sample"' in page.split('id="document"')[0]  # Above the answer.
+    assert 'id="sample-note"' in page.split('id="start"')[0]  # Before the start button.
+    assert page.count("Your question is not used") == 2

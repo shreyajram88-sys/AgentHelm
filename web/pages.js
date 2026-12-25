@@ -88,19 +88,27 @@ function secretCard(title, note, fields, action, send) {
   return card;
 }
 
-function accountCards() {
-  const cards = [];
+function liveCard() {
   if (session.can_unlock_live) {
     const key = secretField("Access key", "off");
-    cards.push(secretCard("Unlock live mode", "For the owner of this server. Enter AGENTHELM_ACCESS_KEY from its .env file once. Live runs use the owner's model allowance.",
+    return secretCard("Unlock Live mode", "Only for the owner of this server. Paste the access key: the AGENTHELM_ACCESS_KEY line in the server's .env file. It is not your Groq API key, so never paste that here. You do this once.",
       [key], "Unlock", async () => {
         await call("/api/owner", { access_key: key.input.value });
         session = await call("/api/session");
         drawSession();
         toast("Live mode is unlocked for your account.");
         go("settings");
-      }));
+      });
   }
+  const card = make("section", "card");
+  card.append(make("h2", "", "Live mode"), make("p", "", session.live_available
+    ? "Unlocked for your account. Choose Live or Mock at the top before you start a run."
+    : "Switched off on this server, so every run gives a sample answer."));
+  return card;
+}
+
+function accountCards() {
+  const cards = [];
   const old = secretField("Current password", "current-password");
   const next = secretField("New password (8 characters or more)", "new-password");
   cards.push(secretCard("Password", "Changing it signs out your other devices.", [old, next], "Change password", async () => {
@@ -259,7 +267,10 @@ const PAGES = {
       ["Rewrites after a review", server.max_retries],
       ["Always ask before publishing", server.always_ask ? "Yes" : "No"],
     ]));
-    return [card, ...accountCards(), about];
+    const live = liveCard();
+    live.id = "live-card";
+    live.tabIndex = -1;
+    return [live, card, ...accountCards(), about];
   } },
 };
 

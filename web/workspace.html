@@ -69,6 +69,7 @@
       <h2>Output</h2>
       <section class="output">
         <header><h3 id="output-title"></h3><p id="budget"></p></header>
+        <p id="sample" class="sample" hidden><strong>Sample answer. Your question is not used in Mock.</strong> <span class="how-live"></span></p>
         <div class="document" id="document"></div>
         <div id="decision" class="decision" hidden>
           <label for="held">Waiting for your approval. Edit the text if you like.</label>
@@ -99,6 +100,7 @@
     <h2 id="new-title">New orchestration run</h2>
     <label for="task">Research question</label>
     <textarea id="task" rows="4" maxlength="20000" required></textarea>
+    <p id="sample-note" class="sample" hidden><strong>Mock gives a sample answer. Your question is not used.</strong> <span class="how-live"></span></p>
     <p id="mode-note" class="note"></p>
     <label class="option"><input type="checkbox" id="approval"> Ask me before publishing the answer</label>
     <p id="new-problem" class="problem" role="alert"></p>
