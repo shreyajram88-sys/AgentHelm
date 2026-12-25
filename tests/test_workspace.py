@@ -218,7 +218,14 @@ def test_the_screen_is_served_with_its_files(desk):
     client = desk()
     page = client.get("/app")
     assert "default-src 'self'" in page.headers["content-security-policy"]
-    for name in ("workspace.js", "pages.js", "workspace.css", "icons.svg", "logo-192.png"):
+    for name in (
+        "common.js",
+        "workspace.js",
+        "pages.js",
+        "workspace.css",
+        "icons.svg",
+        "logo-192.png",
+    ):
         assert client.get(f"/static/{name}").status_code == 200
     script = client.get("/static/workspace.js").text
     assert "innerHTML" not in script  # Model and visitor text stays text.

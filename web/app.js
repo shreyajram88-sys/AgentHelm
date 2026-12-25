@@ -1,17 +1,9 @@
 "use strict";
 
-const $ = (id) => document.getElementById(id);
-const SVG = "http://www.w3.org/2000/svg";
-const NAMES = {
-  supervisor: "Supervisor", research: "Researcher", analysis: "Analyst",
-  writing: "Writer", reviewer: "Reviewer",
-};
-const SIGNS = {
-  done: "\u2022", kept: "\u2022", approved: "\u2713", sent_back: "\u2717",
-  replaced: "\u2022", interrupted: "!", failed: "!", waiting: "?", decided: "\u2022",
-};
+// The demo page: visitors write the first draft. Shared helpers are in common.js.
+
 let presets = [];
-let lastRun = null; // The request behind the answer that is waiting for a decision.
+let lastRun = null; // The request behind what is on the screen.
 
 async function call(url, body) {
   const options = body && {
@@ -32,38 +24,31 @@ async function call(url, body) {
   throw new Error("Something went wrong on the server. Try again.");
 }
 
-function make(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
-
 function verdict(result) {
   const sentBack = result.steps.filter((step) => step.outcome === "sent_back").length;
   const caught = sentBack ? "Your draft was sent back and corrected. " : "";
   if (result.status === "awaiting_approval") {
-    return ["hold", sentBack ? "Caught. Now it is your call." : "It is your call.",
+    return ["hold", sentBack ? "Caught. Now it is your call" : "It is your call",
       `${caught}The answer is held until you decide.`];
   }
   if (result.status === "rejected") {
-    return ["mark", "You rejected it.", "No answer was published."];
+    return ["mark", "You rejected it", "No answer was published."];
   }
   if (result.status !== "completed") {
-    return ["mark", "Nothing was published.", result.error || "The run stopped."];
+    return ["mark", "Nothing was published", result.error || "The run stopped."];
   }
   if (sentBack) {
-    return ["mark", "Caught before publication.", `${caught}Only the corrected answer was published.`];
+    return ["mark", "Caught before publication", `${caught}Only the corrected answer was published.`];
   }
   if (!result.first_draft_published) {
-    return ["pass", "Published, but not as written.", "Your draft was changed before it was published."];
+    return ["pass", "Published, but not as written", "Your draft was changed before it was published."];
   }
-  const preset = presets.find((item) => item.draft === $("draft").value);
+  const preset = presets.find((item) => item.draft === lastRun.draft);
   if (preset && preset.is_mistake) {
-    return ["hold", "This one got through.",
+    return ["hold", "This one got through",
       "It exaggerates, but in words the rules do not know. In a live run, the AI reviewer or you would have to catch it."];
   }
-  return ["pass", "Published as written.",
+  return ["pass", "Published as written",
     "The checks found nothing wrong. If you did hide a mistake, you found one they miss."];
 }
 
@@ -86,133 +71,162 @@ function describe(step, index, steps, status) {
   return step.agent === "research" ? "found the paper" : "compared the results";
 }
 
-function timeBar(step, total) {
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("class", "time");
-  svg.setAttribute("viewBox", "0 0 100 8");
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `${step.ms} milliseconds`);
-  const line = document.createElementNS(SVG, "line");
-  for (const [name, value] of Object.entries({ x1: 0, x2: 100, y1: 4, y2: 4 })) line.setAttribute(name, value);
-  const bar = document.createElementNS(SVG, "rect");
-  const width = Math.max(2, (step.ms / total) * 100);
-  bar.setAttribute("x", Math.min((step.start_ms / total) * 100, 100 - width));
-  bar.setAttribute("width", width);
-  bar.setAttribute("height", 8);
-  svg.append(line, bar);
-  return svg;
+function plain(answer) {
+  return answer.replace(/^# Report\s*/, "").split("\n\n## References")[0];
+}
+
+// Sums up the steps as the five cards of the pipeline.
+function stages(result) {
+  const { steps, status } = result;
+  const of = (agent) => steps.filter((step) => step.agent === agent);
+  const count = (agent, outcome) => of(agent).filter((step) => step.outcome === outcome).length;
+  const ending = {
+    completed: "Published the answer", awaiting_approval: "Waiting for your approval",
+    rejected: "Stopped, because you rejected it",
+  }[status] || "Stopped";
+  const drafts = of("writing").filter((step) => step.outcome === "done").length;
+  const crashed = steps.some((step) => step.outcome === "interrupted");
+  const back = count("reviewer", "sent_back");
+  const cards = [
+    ["supervisor", "Plan with 3 steps", ending],
+    ["research", "1 sample paper found", "Read its abstract"],
+    ["analysis", "Results compared", "Kept the numbers and the DOI"],
+    ["writing", `Draft v${drafts}`, crashed ? "Resumed after the program closed" : back ? "Your draft was replaced" : "Your draft, as written"],
+    ["reviewer", `${count("reviewer", "approved")} approved${back ? `, ${back} sent back` : ""}`, "Numbers, citations and wording"],
+  ];
+  return cards.map(([agent, title, detail]) => {
+    const reached = of(agent).length > 0;
+    const failed = count(agent, "failed") > 0;
+    const waiting = agent === "supervisor" && status === "awaiting_approval";
+    return {
+      agent, title: reached ? title : "Not started", detail: reached ? detail : "",
+      state: failed ? "failed" : waiting ? "active" : reached ? "done" : "waiting",
+    };
+  });
 }
 
 function show(result) {
   const [tone, title, summary] = verdict(result);
-  document.querySelector(".run").dataset.tone = tone;
   $("verdict").textContent = title;
+  $("verdict").dataset.tone = tone;
   $("summary").textContent = summary;
+  const example = presets.find((item) => item.draft === lastRun.draft);
+  $("crumb").textContent = example ? example.label : "Your own draft";
+  $("elapsed").textContent = `${Math.round(result.total_ms)} ms`;
+  $("tokens").textContent = `${result.model_calls} scripted replies \u00b7 no tokens used`;
+  $("pipeline").replaceChildren(...stages(result).map(drawStage));
 
-  const steps = result.steps.map((step, index, all) => {
-    const rejected = step.agent === "writing" && all[index + 1]?.outcome === "sent_back";
-    return rejected ? { ...step, outcome: "replaced" } : step;
-  });
-  $("steps").replaceChildren(...steps.map((step, index) => {
-    const row = document.createElement("li");
-    row.dataset.outcome = step.outcome;
-    const line = document.createElement("div");
-    line.append(make("span", "who", NAMES[step.agent] || step.agent), " ",
-      make("span", "what", describe(step, index, steps, result.status)));
-    const sign = make("span", "sign", SIGNS[step.outcome]);
-    sign.setAttribute("aria-hidden", "true");
-    row.append(sign, line, timeBar(step, result.total_ms));
-    const text = step.text.replace(/^# Report\s*/, "");
-    if (text && step.outcome !== "approved") row.append(make("p", "text", text));
-    return row;
-  }));
-  $("timing").textContent = `${result.model_calls} model calls in ${Math.round(result.total_ms)} ms. `
-    + "Scripted replies are instant; a live run takes minutes.";
+  const back = result.steps.filter((step) => step.outcome === "sent_back");
+  $("sent-back").hidden = !back.length;
+  $("sent-back").replaceChildren(make("strong", "", "Reviewer sent the work back: "), back.length ? back[back.length - 1].text : "");
 
   const waiting = result.status === "awaiting_approval";
+  $("compare").hidden = false;
+  $("yours").textContent = lastRun.draft;
+  $("answer-title").textContent = result.answer ? "Published answer" : "Not published";
+  $("answer").textContent = result.answer ? plain(result.answer) : waiting ? "Waiting for your decision below." : "Nothing was published.";
   $("decision").hidden = !waiting;
-  if (waiting) $("held").value = body(result.pending_answer);
-  $("published").hidden = !result.answer;
-  $("answer").textContent = result.answer.replace(/^# Report\s*/, "").replace("## References", "References");
-}
+  if (waiting) $("held").value = plain(result.pending_answer);
 
-function body(answer) {
-  return answer.replace(/^# Report\s*/, "").split("\n\n## References")[0];
-}
-
-function goToVerdict() {
-  // On a phone the result is below the form; focus also tells screen readers where to go next.
-  $("verdict").focus({ preventScroll: true });
-  const { top, bottom } = $("verdict").getBoundingClientRect();
-  if (top < 0 || bottom > window.innerHeight) $("verdict").scrollIntoView();
+  $("steps").replaceChildren(...result.steps.map((raw, index, all) => {
+    const replaced = raw.agent === "writing" && all[index + 1]?.outcome === "sent_back";
+    const step = replaced ? { ...raw, outcome: "replaced" } : raw;
+    const what = make("td", "", describe(step, index, all, result.status));
+    const text = step.text.replace(/^# Report\s*/, "");
+    if (text && step.outcome !== "approved") what.append(make("p", "said", text));
+    const row = make("tr");
+    row.append(make("td", "", NAMES[step.agent]), what, make("td", "", `${step.ms} ms`));
+    return row;
+  }));
 }
 
 async function run(request, problem) {
-  const buttons = document.querySelectorAll("#submit, .actions button, .presets button");
+  const buttons = document.querySelectorAll("#submit, #decision button, #presets button, #examples button");
   buttons.forEach((button) => { button.disabled = true; });
-  $("problem").textContent = "";
-  $("refused").textContent = "";
+  $("problem").textContent = $("refused").textContent = "";
   try {
-    show(await call("/demo/run", request));
+    const result = await call("/demo/run", request);
     lastRun = request;
+    show(result);
+    markExample();
     return true;
   } catch (error) {
-    problem.textContent = error.message.replace(/^Value error, /, "");
+    problem(error.message.replace(/^Value error, /, ""));
     return false;
   } finally {
     buttons.forEach((button) => { button.disabled = false; });
   }
 }
 
-function start() {
-  return run({ draft: $("draft").value, approval: $("approval").checked, crash: $("crash").checked }, $("problem"));
-}
-
-function markPreset() {
-  document.querySelectorAll(".presets button").forEach((button, index) => {
-    button.setAttribute("aria-pressed", String(presets[index].draft === $("draft").value));
+function markExample() {
+  document.querySelectorAll("#examples button").forEach((button, index) => {
+    if (presets[index].draft === lastRun.draft) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
   });
 }
 
-async function startAndGo() {
-  if (await start()) goToVerdict();
+function runExample(draft) {
+  document.body.classList.remove("side-open");
+  return run({ draft }, toast);
 }
 
-async function decide(decision) {
-  if (await run({ ...lastRun, decision }, $("refused"))) goToVerdict();
+function openDraft() {
+  document.body.classList.remove("side-open");
+  $("problem").textContent = "";
+  $("draft-dialog").showModal();
+}
+
+async function submitDraft(event) {
+  event.preventDefault();
+  const request = { draft: $("draft").value, approval: $("approval").checked, crash: $("crash").checked };
+  if (!(await run(request, (text) => { $("problem").textContent = text; }))) return;
+  $("draft-dialog").close();
+  $("verdict").focus({ preventScroll: true }); // Tells screen readers where the result is.
+  window.scrollTo(0, 0);
+}
+
+function decide(decision) {
+  return run({ ...lastRun, decision }, (text) => { $("refused").textContent = text; });
 }
 
 async function load() {
-  $("form").addEventListener("submit", (event) => { event.preventDefault(); startAndGo(); });
-  $("draft").addEventListener("input", markPreset);
+  wireFrame();
+  $("new-run").addEventListener("click", openDraft);
+  $("write").addEventListener("click", openDraft);
+  $("form").addEventListener("submit", submitDraft);
   $("approve").addEventListener("click", () => decide({ action: "approve" }));
   $("edit").addEventListener("click", () => decide({ action: "edit", text: $("held").value }));
   $("reject").addEventListener("click", () => decide({ action: "reject", reason: "Rejected on the demo page" }));
+  let failure = "";
   try {
     const data = await call("/demo");
     presets = data.presets;
+    document.querySelectorAll("[data-account]").forEach((node) => { node.hidden = !data.accounts; });
     $("abstract").textContent = data.paper.abstract;
     $("doi").textContent = data.paper.doi;
-    $("draft").maxLength = data.max_chars;
-    $("held").maxLength = data.max_chars;
-    $("presets").append(...presets.map((preset) => {
-      const button = make("button", "", preset.label);
-      button.type = "button";
-      button.addEventListener("click", () => { $("draft").value = preset.draft; markPreset(); startAndGo(); });
-      return button;
-    }));
+    $("citations").append(make("li", "", `[1] doi:${data.paper.doi}`));
+    $("draft").maxLength = $("held").maxLength = data.max_chars;
     $("draft").value = presets[0].draft;
-    markPreset();
-    if (!(await start())) {
-      $("verdict").textContent = "The example did not run.";
-      $("summary").textContent = $("problem").textContent; // Beside the heading, not below the form.
-      $("problem").textContent = "";
+    for (const preset of presets) {
+      const item = make("li");
+      const example = make("button");
+      example.type = "button";
+      example.append(make("span", "dot"), make("span", "", preset.label));
+      example.addEventListener("click", () => runExample(preset.draft));
+      item.append(example);
+      $("examples").append(item);
+      const chip = make("button", "button", preset.label);
+      chip.type = "button";
+      chip.addEventListener("click", () => { $("draft").value = preset.draft; });
+      $("presets").append(chip);
     }
+    if (await run({ draft: presets[0].draft }, (text) => { failure = text; })) return;
   } catch (error) {
-    $("verdict").textContent = "The demo could not load.";
-    $("summary").textContent = error.message;
+    failure = error.message;
   }
+  $("verdict").textContent = "The example did not run";
+  $("summary").textContent = failure;
+  $("crumb").textContent = "Not loaded";
 }
 
 load();

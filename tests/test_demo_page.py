@@ -6,9 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.demo import CORRECT, PRESETS, DemoRequest, run_demo
-from app.config import get_settings
+from api.routes.demo import WEB
+from app.config import Settings, get_settings
 from app.limits import limit_visitors
-from app.main import app
+from app.main import app, create_app
 from evals.scripted import DOI
 from tests.test_access import KEY, live
 from tests.test_replay import offline  # noqa: F401
@@ -165,7 +166,7 @@ def test_the_page_loads_only_its_own_files():
     page = client.get("/try")
     assert page.status_code == 200
     assert "default-src 'self'" in page.headers["content-security-policy"]
-    for path in ("/static/app.js", "/static/style.css"):
+    for path in ("/static/app.js", "/static/common.js", "/static/workspace.css"):
         assert path in page.text
         assert client.get(path).status_code == 200
     assert "https://" not in client.get("/static/app.js").text
@@ -176,3 +177,21 @@ def test_the_page_gets_its_examples_from_the_server():
     data = client.get("/demo").json()
     assert data["paper"]["doi"] == DOI
     assert [item["id"] for item in data["presets"]] == [item["id"] for item in PRESETS]
+
+
+def test_every_page_uses_the_same_design():
+    pages = {path.name: path.read_text(encoding="utf-8") for path in WEB.glob("*.html")}
+    assert set(pages) == {"index.html", "login.html", "workspace.html"}
+    for text in pages.values():
+        assert text.count('rel="stylesheet"') == 1
+        assert "/static/workspace.css" in text
+    for part in ('class="side"', 'id="pipeline"', 'class="output"', 'id="new-run"'):
+        assert part in pages["index.html"]
+        assert part in pages["workspace.html"]
+
+
+@pytest.mark.parametrize("page_only", [True, False])
+def test_the_demo_offers_an_account_only_where_there_are_accounts(page_only, tmp_path):
+    settings = Settings(_env_file=None, page_only=page_only, workspace_dir=str(tmp_path))
+    data = TestClient(create_app(settings)).get("/demo").json()
+    assert data["accounts"] is not page_only

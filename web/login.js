@@ -33,7 +33,7 @@ async function send(event) {
       body: JSON.stringify({ email, password }),
     });
     if (reply.ok) {
-      location.replace("/app");
+      location.replace(`/app${location.hash}`); // Opens the page that was asked for.
       return;
     }
     const data = await reply.json().catch(() => null);

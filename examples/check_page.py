@@ -28,7 +28,8 @@ def check(base: str) -> bool:
     results = {
         "The page loads": "Try to get a mistake published" in ask(f"{base}/")[1],
         "Its script and styles load": all(
-            ask(f"{base}/static/{name}")[0] == 200 for name in ("app.js", "style.css")
+            ask(f"{base}/static/{name}")[0] == 200
+            for name in ("app.js", "common.js", "workspace.css")
         ),
         "It uses no live model": json.loads(ask(f"{base}/health")[1])["mode"] == "mock",
         "A correct draft is published": run(f"Checks reduced errors by 41.5% ({DOI}).")[

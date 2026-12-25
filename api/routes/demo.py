@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
@@ -25,9 +25,15 @@ def page() -> FileResponse:
 
 
 @router.get("/demo")
-def examples() -> dict[str, Any]:
+def examples(request: Request) -> dict[str, Any]:
     """The question, the invented paper and the example drafts shown on the page."""
-    return {"question": REQUEST, "paper": paper(), "presets": PRESETS, "max_chars": MAX_CHARS}
+    return {
+        "question": REQUEST,
+        "paper": paper(),
+        "presets": PRESETS,
+        "max_chars": MAX_CHARS,
+        "accounts": not request.app.state.settings.page_only,
+    }
 
 
 @router.post("/demo/run", dependencies=[Depends(limit_visitors)])

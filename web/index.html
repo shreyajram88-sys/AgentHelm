@@ -6,70 +6,105 @@
 <title>AgentHelm: try to get a mistake published</title>
 <meta name="description" content="Write a mistake into an AI agent's draft and see whether AgentHelm catches it before it is published.">
 <link rel="icon" href="/static/logo-64.png">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/common.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-<header>
-  <p class="name">AgentHelm</p>
-  <h1>Try to get a mistake published.</h1>
-  <p class="lead">Five AI agents answer a question from a research paper. You play the careless writer. AgentHelm checks your draft against the paper before anyone sees it.</p>
-</header>
+<div class="window">
+  <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i></div>
 
-<main>
-  <section class="desk" aria-labelledby="desk-title">
-    <h2 id="desk-title" class="visually-hidden">Paper and draft</h2>
-    <article class="paper">
-      <h3>The paper says</h3>
-      <p id="abstract" class="manuscript"></p>
-      <p class="cite">DOI <span id="doi"></span></p>
-    </article>
-
-    <form id="form">
-      <label for="draft">Your draft</label>
-      <textarea id="draft" class="manuscript" rows="4" required spellcheck="false"></textarea>
-      <fieldset>
-        <legend>Or start from an example</legend>
-        <div id="presets" class="presets"></div>
-      </fieldset>
-      <label class="option"><input type="checkbox" id="approval"> Ask me before publishing</label>
-      <label class="option"><input type="checkbox" id="crash"> Close the program halfway through</label>
-      <button type="submit" id="submit" class="primary">Run the agents</button>
-      <p id="problem" class="problem" role="alert"></p>
-    </form>
-  </section>
-
-  <section class="run" aria-labelledby="verdict">
-    <div aria-live="polite">
-      <h2 id="verdict" tabindex="-1">Loading the example</h2>
-      <p id="summary"></p>
+  <aside class="side" id="side">
+    <div class="brand">
+      <img src="/static/logo-64.png" alt="" width="34" height="34">
+      <span>AgentHelm</span>
+      <small>Demo</small>
     </div>
+    <div class="side-body">
+      <button type="button" class="button new" id="new-run"><svg><use href="/static/icons.svg#plus"/></svg>Write Your Own Draft</button>
+      <nav aria-label="Main">
+        <a href="/app#dashboard" data-account><svg><use href="/static/icons.svg#dashboard"/></svg>Dashboard</a>
+        <a href="#run" aria-current="page"><svg><use href="/static/icons.svg#orchestrator"/></svg>Orchestrator</a>
+        <a href="/app#tools" data-account><svg><use href="/static/icons.svg#tools"/></svg>Tool Registry</a>
+        <a href="/app#storage" data-account><svg><use href="/static/icons.svg#memory"/></svg>Memory &amp; Storage</a>
+        <a href="/app#evaluator" data-account><svg><use href="/static/icons.svg#evaluator"/></svg>Evaluator</a>
+        <a href="/app#settings" data-account><svg><use href="/static/icons.svg#settings"/></svg>Settings</a>
+      </nav>
+      <h2 class="recent-title">Examples to try</h2>
+      <ul class="recent" id="examples"></ul>
+    </div>
+    <div class="account" data-account><p><i></i><span>Not signed in</span><a class="link" href="/login">Sign in</a></p></div>
+  </aside>
 
-    <div id="decision" class="decision" hidden>
-      <label for="held">Waiting for you. Nothing is published yet.</label>
-      <textarea id="held" class="manuscript" rows="4" spellcheck="false"></textarea>
-      <div class="actions">
-        <button type="button" id="approve" class="primary">Approve</button>
-        <button type="button" id="edit">Publish my edit</button>
-        <button type="button" id="reject">Reject</button>
+  <div class="main">
+    <header class="top">
+      <p class="crumbs"><span>Demo</span> <span aria-hidden="true">/</span> <strong id="crumb">Loading</strong></p>
+      <div class="facts">
+        <span class="fact"><svg><use href="/static/icons.svg#tokens"/></svg><span id="tokens">No tokens used</span></span>
+        <span class="fact"><svg><use href="/static/icons.svg#clock"/></svg><span id="elapsed">0 ms</span></span>
+        <button type="button" class="icon" id="fullscreen" aria-label="Full screen"><svg><use href="/static/icons.svg#expand"/></svg></button>
+        <button type="button" class="icon" id="toggle-side" aria-label="Show or hide the sidebar" aria-controls="side"><svg><use href="/static/icons.svg#sidebar"/></svg></button>
       </div>
-      <p id="refused" class="problem" role="alert"></p>
+    </header>
+
+    <main id="run">
+      <div class="heading">
+        <h1>Try to get a mistake published</h1>
+        <div class="heading-actions"><button type="button" class="button primary" id="write">Write your own draft</button></div>
+      </div>
+      <p class="note">You play a careless writer. Five agents work from one short paper, and AgentHelm checks your draft against it before anyone sees it.</p>
+
+      <h2>Pipeline</h2>
+      <ol class="pipeline" id="pipeline"></ol>
+      <div id="sent-back" class="sent-back" hidden></div>
+
+      <h2>Output</h2>
+      <section class="output" aria-labelledby="verdict">
+        <header aria-live="polite"><h3 id="verdict" tabindex="-1">Loading the example</h3><p id="budget">Sample paper and scripted replies</p></header>
+        <div class="document"><p id="summary"></p></div>
+        <div class="compare" id="compare" hidden>
+          <div><h4>You wrote</h4><p id="yours"></p></div>
+          <div><h4 id="answer-title">Published answer</h4><p id="answer"></p></div>
+        </div>
+        <div id="decision" class="decision" hidden>
+          <label for="held">Waiting for your approval. Edit the text if you like.</label>
+          <textarea id="held" rows="4" spellcheck="false"></textarea>
+          <div class="actions">
+            <button type="button" class="button primary" id="approve">Approve</button>
+            <button type="button" class="button" id="edit">Publish my edit</button>
+            <button type="button" class="button" id="reject">Reject</button>
+          </div>
+          <p id="refused" class="problem" role="alert"></p>
+        </div>
+        <footer><h4>Grounding citation (invented sample paper)</h4><ul id="citations"></ul></footer>
+      </section>
+
+      <h2>Every step</h2>
+      <div class="table"><table><thead><tr><th scope="col">Agent</th><th scope="col">What happened</th><th scope="col">Time</th></tr></thead><tbody id="steps"></tbody></table></div>
+      <p class="note"><strong>Real here:</strong> the workflow, the checks, the resume and the approval. <strong>Scripted:</strong> the paper and the AI replies, so this page needs no key and says nothing about how well a real model writes.</p>
+      <p class="note">The checks compare numbers, citations and clear words, not meaning, so some mistakes get through. <a href="https://github.com/shreyajram88-sys/AgentHelm/blob/main/docs/evals.md">See every test, including the misses</a> or <a href="https://github.com/shreyajram88-sys/AgentHelm">read the code</a>.</p>
+    </main>
+  </div>
+</div>
+
+<dialog id="draft-dialog" aria-labelledby="draft-title">
+  <form id="form">
+    <h2 id="draft-title">Write your own draft</h2>
+    <div class="paper"><h3>The paper says</h3><p id="abstract"></p><p class="note">DOI <span id="doi"></span></p></div>
+    <label for="draft">Your draft. Hide a mistake in it.</label>
+    <textarea id="draft" rows="4" required spellcheck="false"></textarea>
+    <p class="note">Or start from an example</p>
+    <div class="chips" id="presets"></div>
+    <label class="option"><input type="checkbox" id="approval"> Ask me before publishing</label>
+    <label class="option"><input type="checkbox" id="crash"> Close the program halfway through, to see it resume</label>
+    <p id="problem" class="problem" role="alert"></p>
+    <div class="actions">
+      <button type="submit" class="button primary" id="submit">Run the agents</button>
+      <button type="button" class="button" data-close>Cancel</button>
     </div>
+  </form>
+</dialog>
 
-    <div id="published" hidden>
-      <h3>Published answer</h3>
-      <p id="answer" class="manuscript answer"></p>
-    </div>
-
-    <h3>What each agent did</h3>
-    <ol id="steps" class="steps"></ol>
-    <p id="timing" class="note"></p>
-  </section>
-</main>
-
-<footer>
-  <p><strong>What is real here:</strong> the workflow, the checks, the resume and the approval step. <strong>What is scripted:</strong> the paper and the AI replies, so this page needs no API key and says nothing about how well a real model writes. If your draft is sent back, the scripted writer replies with a correct one.</p>
-  <p>The checks compare numbers, citations and clear words, not meaning, so some mistakes get through. <a href="https://github.com/shreyajram88-sys/AgentHelm/blob/main/docs/evals.md">See every test, including the misses</a> or <a href="https://github.com/shreyajram88-sys/AgentHelm">read the code</a>.</p>
-</footer>
+<div id="toast" class="toast" role="status"></div>
 </body>
 </html>
