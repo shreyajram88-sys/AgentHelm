@@ -32,6 +32,7 @@ def create_app(settings: Settings) -> FastAPI:
         yield
         if not settings.page_only:
             app.state.desk.close()
+            app.state.accounts.close()
 
     hidden = {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(
@@ -41,6 +42,7 @@ def create_app(settings: Settings) -> FastAPI:
         description="Multi-agent orchestration API",
         **(hidden if settings.page_only else {}),
     )
+    app.state.visitor_address_header = settings.visitor_address_header
     app.state.visitor_limit = VisitorLimit(
         settings.demo_runs_per_minute, settings.demo_runs_per_minute_total
     )
@@ -49,7 +51,7 @@ def create_app(settings: Settings) -> FastAPI:
     if not settings.page_only:
         app.state.desk = RunDesk(settings)
         app.include_router(tasks_router, dependencies=[Depends(require_access_key)])
-        app.state.accounts = Accounts(settings.workspace_dir)
+        app.state.accounts = Accounts(settings.workspace_dir, settings.database_address())
         # Attempts per minute: for one address or email, or one account, and for everyone.
         app.state.attempts = {"sign_in": VisitorLimit(10, 120), "confirm": VisitorLimit(5, 60)}
         app.include_router(accounts_router)

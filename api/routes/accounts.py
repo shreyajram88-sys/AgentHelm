@@ -16,6 +16,7 @@ from app.accounts import (
     EmailTaken,
     SignUpClosed,
 )
+from app.limits import visitor_address
 from orchestration.graph import RunNotResumable
 
 # Whether a page may be shown depends on who is signed in, so it is asked for every time.
@@ -56,10 +57,6 @@ def _slow_down(request: Request, kind: str, *who: str) -> None:
             )
 
 
-def _address(request: Request) -> str:
-    return request.client.host if request.client else ""
-
-
 _PASSED_ON = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip")
 
 
@@ -70,7 +67,8 @@ def _on_this_computer(request: Request) -> bool:
     """
     here = {"127.0.0.1", "::1"}
     return (
-        _address(request) in here
+        request.client is not None
+        and request.client.host in here
         and request.url.hostname in here | {"localhost"}
         and not any(name in request.headers for name in _PASSED_ON)
     )
@@ -139,7 +137,7 @@ def sign_up(payload: Credentials, request: Request, response: Response) -> dict[
     state = request.app.state
     if not state.settings.open_sign_up:
         raise HTTPException(status_code=403, detail="This server is not taking new accounts.")
-    _slow_down(request, "sign_in", _address(request))
+    _slow_down(request, "sign_in", visitor_address(request))
     accounts: Accounts = state.accounts
     try:
         account = accounts.create(payload.email, payload.password)
@@ -157,7 +155,7 @@ def sign_up(payload: Credentials, request: Request, response: Response) -> dict[
 @router.post("/sign-in", dependencies=[Depends(same_site)])
 def sign_in(payload: Credentials, request: Request, response: Response) -> dict[str, str]:
     email = payload.email.strip().casefold()[:254]
-    _slow_down(request, "sign_in", _address(request), f"email {email}")
+    _slow_down(request, "sign_in", visitor_address(request), f"email {email}")
     account = request.app.state.accounts.check(email, payload.password)
     if account is None:
         raise HTTPException(status_code=401, detail="The email or password is wrong.")

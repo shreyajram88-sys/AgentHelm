@@ -1,0 +1,32 @@
+# Puts the app online with Render's free plan: https://render.com/docs/blueprint-spec
+# Mock only, so no model key is ever stored there. Accounts and runs are kept in Postgres, because
+# the free plan loses files whenever it sleeps.
+services:
+  - type: web
+    name: agenthelm
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    healthCheckPath: /health
+    # Only after the tests on GitHub pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: AGENTHELM_MOCK_MODE
+        value: "true"
+      - key: AGENTHELM_PAGE_ONLY
+        value: "false"
+      - key: AGENTHELM_WORKSPACE_DIR
+        value: /tmp/workspace
+      # Lets the app see that visitors use https, which its sign-in cookies need.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Visitors can invent X-Forwarded-For, but this header is always overwritten on the way in.
+      - key: AGENTHELM_VISITOR_ADDRESS_HEADER
+        value: CF-Connecting-IP
+      # Closes the task API, which would otherwise be open to everyone in mock mode.
+      - key: AGENTHELM_ACCESS_KEY
+        generateValue: true
+      # Asked for when the service is created.
+      - key: AGENTHELM_DATABASE_URL
+        sync: false

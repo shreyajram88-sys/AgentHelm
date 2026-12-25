@@ -101,11 +101,20 @@ Then open <http://127.0.0.1:8090>. The image serves only the page: the task API 
 
 Package versions are fixed in `requirements.lock`. To use the task API or live mode, run the server from the project folder instead.
 
+### Put it online
+
+[`render.yaml`](render.yaml) runs the app on [Render](https://render.com)'s free plan, so your computer can be off. It is Mock only and never stores a model key.
+
+1. Create a free Postgres database, for example at [Neon](https://neon.com), and copy its address (`postgresql://...`). Treat the address like a password.
+2. In Render, choose **New > Blueprint**, pick this repository, and paste the address for `AGENTHELM_DATABASE_URL`.
+
+Render's free plan sleeps after 15 minutes without visitors, takes about a minute to wake, and loses its files each time. Accounts and runs are kept in the database, so they stay. For another host, install `.[postgres]` and set the same variables.
+
 ### Visitor limits
 
 Each visitor can run the page 20 times a minute, and all visitors together 120 times (`AGENTHELM_DEMO_RUNS_PER_MINUTE` and `AGENTHELM_DEMO_RUNS_PER_MINUTE_TOTAL`, 0 for no limit). Beyond that, the server answers 429 and says how long to wait. Requests over 256 KB are refused. Counts are kept in memory by one server process and start again when it restarts.
 
-Visitors are told apart by network address, so people sharing one connection share a limit. Behind a hosting company's proxy, set `FORWARDED_ALLOW_IPS` to the proxy's addresses; otherwise everyone counts as one visitor. Avoid `*` unless the proxy replaces the `X-Forwarded-For` header, because visitors could then invent addresses. The total limit applies either way.
+Visitors are told apart by network address, so people sharing one connection share a limit. Behind a hosting company's proxy, set `FORWARDED_ALLOW_IPS` to the proxy's addresses; otherwise everyone counts as one visitor. Avoid `*` unless the proxy replaces the `X-Forwarded-For` header, because visitors could then invent addresses. If the host writes the address in a header that visitors cannot change, name it in `AGENTHELM_VISITOR_ADDRESS_HEADER` instead. The total limit applies either way.
 
 ## Run the demo
 
@@ -241,7 +250,7 @@ At most 6 live runs can be started or resumed per hour (`AGENTHELM_MAX_LIVE_RUNS
 
 ## Tests and lint
 
-GitHub Actions runs these checks, the demos and the fault tests on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. It also builds the Docker image and checks the running page. They run offline and need no API key.
+GitHub Actions runs these checks, the demos and the fault tests on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. It also builds the Docker image and checks the running page. They run offline and need no API key. The tests in `tests/test_database.py` need Postgres and are skipped unless `AGENTHELM_TEST_DATABASE_URL` is set, as it is on GitHub.
 
 ```powershell
 pytest

@@ -54,9 +54,17 @@ def _visitor(address: str) -> str:
     return str(parsed)
 
 
+def visitor_address(request: Request) -> str:
+    """Where a request came from, as the host reports it or else as the connection shows it."""
+    header = request.app.state.visitor_address_header
+    if header and (given := request.headers.get(header)):
+        return given.strip()
+    return request.client.host if request.client else ""
+
+
 def limit_visitors(request: Request) -> None:
     """Refuse a run when this visitor, or all visitors together, have run too many."""
-    wait = request.app.state.visitor_limit.wait(request.client.host if request.client else "")
+    wait = request.app.state.visitor_limit.wait(visitor_address(request))
     if wait:
         raise HTTPException(
             status_code=429,

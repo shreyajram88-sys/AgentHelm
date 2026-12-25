@@ -6,9 +6,7 @@ A forgotten password can be replaced on the server: python -m app.accounts reset
 import hashlib
 import re
 import secrets
-import sqlite3
 import sys
-from contextlib import closing
 from dataclasses import dataclass
 from functools import cache
 from getpass import getpass
@@ -17,16 +15,22 @@ from threading import BoundedSemaphore
 from time import time
 from typing import Any
 
+from app.database import Database, Duplicate, Postgres, SqliteFile
+
 COOKIE = "agenthelm_session"
 SESSION_SECONDS = 30 * 86400
 MAX_ACCOUNTS = 500  # Keeps a public server's disk from being filled by sign-ups.
-_TABLES = """
-CREATE TABLE IF NOT EXISTS accounts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
-    owner INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
+_COLUMNS = """
+    email TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
+    owner INTEGER NOT NULL DEFAULT 0, created DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
-    token TEXT PRIMARY KEY, account INTEGER NOT NULL, expires REAL NOT NULL);
+    token TEXT PRIMARY KEY, account INTEGER NOT NULL, expires DOUBLE PRECISION NOT NULL);
 """
+_SQLITE = f"CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, {_COLUMNS}"
+_POSTGRES = (
+    "CREATE TABLE IF NOT EXISTS accounts "
+    f"(id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, {_COLUMNS}"
+)
 # Each check needs 32 MB on purpose, to make guessing costly, so only two run at a time.
 _hashing = BoundedSemaphore(2)
 
@@ -79,29 +83,21 @@ def _token_key(token: str) -> str:
 
 
 class Accounts:
-    def __init__(self, folder: str | Path) -> None:
-        self.path = Path(folder) / "accounts.db"
+    def __init__(self, folder: str | Path, url: str = "") -> None:
+        self._database: Database = (
+            Postgres(url, _POSTGRES) if url else SqliteFile(Path(folder) / "accounts.db", _SQLITE)
+        )
 
-    def _database(self) -> Any:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        database = sqlite3.connect(self.path, isolation_level=None)
-        database.row_factory = sqlite3.Row
-        database.executescript(_TABLES)
-        return closing(database)
+    def _one(self, query: str, *values: Any) -> Any:
+        rows = self._database.read(query, *values)
+        return rows[0] if rows else None
 
-    def _one(self, query: str, *values: Any) -> sqlite3.Row | None:
-        if not self.path.is_file():
-            return None  # Looking for an account creates nothing.
-        with self._database() as database:
-            return database.execute(query, values).fetchone()
-
-    def _change(self, query: str, *values: Any) -> int:
-        with self._database() as database:
-            return database.execute(query, values).rowcount
+    def close(self) -> None:
+        self._database.close()
 
     def count(self) -> int:
-        row = self._one("SELECT COUNT(*) FROM accounts")
-        return row[0] if row else 0
+        row = self._one("SELECT COUNT(*) AS total FROM accounts")
+        return row["total"] if row else 0
 
     def create(self, email: str, password: str) -> Account:
         email = _clean_email(email)
@@ -112,14 +108,15 @@ class Accounts:
             raise SignUpClosed("This server has no room for more accounts.")
         stored = _hash(password, secrets.token_bytes(16))
         try:
-            with self._database() as database:
-                number = database.execute(
-                    "INSERT INTO accounts (email, password, created) VALUES (?, ?, ?)",
-                    (email, stored, time()),
-                ).lastrowid
-        except sqlite3.IntegrityError as exc:
+            [row] = self._database.write(
+                "INSERT INTO accounts (email, password, created) VALUES (?, ?, ?) RETURNING id",
+                email,
+                stored,
+                time(),
+            )
+        except Duplicate as exc:
             raise EmailTaken("That email already has an account. Sign in instead.") from exc
-        return Account(number, email, owner=False)
+        return Account(row["id"], email, owner=False)
 
     def check(self, email: str, password: str) -> Account | None:
         """Return the account if the password is right."""
@@ -129,8 +126,8 @@ class Accounts:
 
     def open_session(self, account: Account) -> str:
         token = secrets.token_urlsafe(32)
-        self._change("DELETE FROM sessions WHERE expires < ?", time())
-        self._change(
+        self._database.write("DELETE FROM sessions WHERE expires < ?", time())
+        self._database.write(
             "INSERT INTO sessions VALUES (?, ?, ?)",
             _token_key(token),
             account.id,
@@ -148,7 +145,7 @@ class Accounts:
         return Account(row["id"], row["email"], bool(row["owner"])) if row else None
 
     def close_session(self, token: str) -> None:
-        self._change("DELETE FROM sessions WHERE token = ?", _token_key(token))
+        self._database.write("DELETE FROM sessions WHERE token = ?", _token_key(token))
 
     def reset_password(self, email: str, password: str) -> bool:
         """Set a new password and end every session of the account."""
@@ -158,24 +155,24 @@ class Accounts:
         if row is None:
             return False
         stored = _hash(password, secrets.token_bytes(16))
-        self._change("UPDATE accounts SET password = ? WHERE id = ?", stored, row["id"])
-        self._change("DELETE FROM sessions WHERE account = ?", row["id"])
+        self._database.write("UPDATE accounts SET password = ? WHERE id = ?", stored, row["id"])
+        self._database.write("DELETE FROM sessions WHERE account = ?", row["id"])
         return True
 
     def claim(self, account: Account) -> None:
         """Make this account the owner if the server has none yet."""
-        self._change(
+        self._database.write(
             "UPDATE accounts SET owner = 1 "
             "WHERE id = ? AND NOT EXISTS (SELECT 1 FROM accounts WHERE owner = 1)",
             account.id,
         )
 
     def make_owner(self, account: Account) -> None:
-        self._change("UPDATE accounts SET owner = 1 WHERE id = ?", account.id)
+        self._database.write("UPDATE accounts SET owner = 1 WHERE id = ?", account.id)
 
     def delete(self, account: Account) -> None:
-        self._change("DELETE FROM sessions WHERE account = ?", account.id)
-        self._change("DELETE FROM accounts WHERE id = ?", account.id)
+        self._database.write("DELETE FROM sessions WHERE account = ?", account.id)
+        self._database.write("DELETE FROM accounts WHERE id = ?", account.id)
 
 
 def main(arguments: list[str]) -> None:
@@ -184,7 +181,8 @@ def main(arguments: list[str]) -> None:
     if len(arguments) != 2 or arguments[0] != "reset":
         sys.exit(__doc__)
     try:
-        found = Accounts(get_settings().workspace_dir).reset_password(
+        settings = get_settings()
+        found = Accounts(settings.workspace_dir, settings.database_address()).reset_password(
             arguments[1], getpass("New password: ")
         )
     except ValueError as exc:

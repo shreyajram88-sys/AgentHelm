@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     # Runs of the public page per minute, for one visitor and for all; 0 turns a limit off.
     demo_runs_per_minute: int = Field(default=20, ge=0)
     demo_runs_per_minute_total: int = Field(default=120, ge=0)
+    # A header in which the host writes each visitor's address, replacing whatever they sent.
+    visitor_address_header: str = ""
     # Serve only the public page, without the task API; used by the Docker image.
     page_only: bool = False
     # Callers send this as X-API-Key. Live mode will not serve requests without one.
@@ -120,10 +122,15 @@ class Settings(BaseSettings):
     free_runs: int = Field(default=2, ge=0)
     # The app screen keeps its accounts, run list and saved runs here.
     workspace_dir: str = "workspace"
+    # A Postgres address, for hosts that lose their files; accounts and runs are kept in it.
+    database_url: SecretStr | None = None
     # Mock runs on the app screen wait this long between steps, so they can be followed.
     mock_step_seconds: float = Field(default=0.6, ge=0, le=5)
     max_plan_tasks: int = Field(default=6, ge=1, le=20)
     tool_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+
+    def database_address(self) -> str:
+        return self.database_url.get_secret_value().strip() if self.database_url else ""
 
     @classmethod
     def settings_customise_sources(
