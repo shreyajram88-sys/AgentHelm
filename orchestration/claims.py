@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import unquote
 
 DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"<>\[\]]+", re.IGNORECASE)
-MAX_FREE_COUNT = 10  # Small counts, such as "3 papers", usually describe the text itself.
+MAX_FREE_COUNT = 10  # Small counts are checked only when they count what a study used.
 
 
 def plain(text: str) -> str:
@@ -72,6 +72,42 @@ _WORKING = re.compile(
 )
 
 
+# What a study counts, unlike "three sections" or "two approaches", which describe the text itself.
+_STUDIED = (
+    r"(?:systems?|models?|teams?|compan(?:y|ies)|organi[sz]ations?|users?|participants?|people"
+    r"|experts?|annotators?|developers?|students?|patients?|hospitals?|countr(?:y|ies)|languages?"
+    r"|datasets?|benchmarks?|domains?|tasks?|experiments?|trials?|answers?|prompts?"
+    r"|minutes?|hours?|days?|weeks?|months?|years?|times)"
+)
+_PAPERS = r"(?:papers?|studies|study|sources?|articles?)"
+_ADJECTIVES = (
+    r"(?:(?!(?:for|of|in|on|to|with|and|or|about|from|per|by|that|steps?) )[a-z-]+ ){0,2}?"
+)
+_COUNT = re.compile(
+    rf"(?<![\w.,-])(\d+) (?:of (?:the|these|all) )?{_ADJECTIVES}"
+    rf"(?:{_STUDIED}|({_PAPERS}))\b",
+    re.IGNORECASE,
+)
+_SHARE = re.compile(
+    r"(?<![\w.,-])(\d+) (out of|of|in)(?: every| the| all)? (\d+)\b(?![.,]\d|'s)(?: ("
+    + _PAPERS
+    + r"))?",
+    re.IGNORECASE,
+)
+_FRACTION = re.compile(
+    r"(?<!first )(?<!second )(?<!latter )(?<!other )\b(?:(?P<half>half)|(?P<count>a|one|two|three)"
+    r"[ -](?P<part>thirds?|quarters?|fifths?))(?= (?:of|the|all)\b)",
+    re.IGNORECASE,
+)
+_PARTS = {"third": 3, "quarter": 4, "fifth": 5}
+_COMPARED = re.compile(
+    r"\b(?:(?P<less>less than|fewer than|under|below|nearly|almost)|(?P<more>more than|over"
+    r"|above))(?: a)? $",
+    re.IGNORECASE,
+)
+_LOOSE = 2  # Percentage points by which a share may differ from the paper's number.
+
+
 @dataclass(frozen=True)
 class _Number:
     shown: str
@@ -107,7 +143,9 @@ def _spelled_value(match: re.Match[str]) -> str:
 
 def _with_digits(text: str) -> str:
     """Write every number the same way: 'ninety percent' and '1.2 million' become digits."""
-    text = _SPELLED.sub(_spelled_value, plain(text))
+    text = _SPELLED.sub(
+        lambda m: m[0] if _FRACTION.match(m.string, m.start()) else _spelled_value(m), plain(text)
+    )
     text = re.sub(r"\s*\bper ?cent(?:age points?)?\b", "%", text, flags=re.IGNORECASE)
     return _SCALED.sub(lambda m: f"{(Decimal(m[1]) * _SCALES[m[2].lower()]).normalize():f}", text)
 
@@ -158,6 +196,61 @@ def _without_calculations(text: str, known: set[Decimal]) -> str:
     return text
 
 
+def _share_is_known(percent: Decimal, before: str, percents: set[Decimal]) -> bool:
+    """Accept a share near a known percentage, or a true comparison such as 'less than half'."""
+    remaining = {100 - value for value in percents if value <= 100}
+    compared = _COMPARED.search(before)
+    if compared and any(
+        value < percent if compared["less"] else value > percent
+        for value in percents | remaining
+        if abs(value - percent) <= 15
+    ):
+        return True
+    return any(abs(value - percent) <= _LOOSE for value in percents) or any(
+        abs(value - percent) <= 1 for value in remaining
+    )
+
+
+def _unsupported_shares(
+    text: str, source: str, percents: set[Decimal], papers: int
+) -> tuple[list[str], str]:
+    """Return unknown shares such as '9 out of 10' or 'two thirds', and the text without shares."""
+    pairs = {(match[1], match[3]) for match in _SHARE.finditer(source)}
+    fractions = {match[0].casefold().replace("-", " ") for match in _FRACTION.finditer(source)}
+    found = []
+    for match in _SHARE.finditer(text):
+        part, whole = int(match[1]), int(match[3])
+        if part > whole or not whole or 1900 <= whole <= 2100 or (match[1], match[3]) in pairs:
+            continue
+        if part == whole or (match[4] and whole <= papers):
+            continue  # "All 14 of the 14 systems", or a count of the retrieved papers.
+        if not _share_is_known(Decimal(100 * part) / whole, text[: match.start()], percents):
+            found.append(f"{part} {match[2]} {whole}")
+    for match in _FRACTION.finditer(text):
+        if match[0].casefold().replace("-", " ") in fractions:
+            continue
+        percent = Decimal(50)
+        if match["part"]:
+            count = {"a": 1, "one": 1, "two": 2, "three": 3}[match["count"].casefold()]
+            percent = Decimal(100 * count) / _PARTS[match["part"].casefold().rstrip("s")]
+        if not _share_is_known(percent, text[: match.start()], percents):
+            found.append(match[0].casefold())
+    return found, _FRACTION.sub(" ", text)
+
+
+def _unsupported_counts(text: str, known: set[Decimal], papers: int) -> list[str]:
+    """Return small counts of what was studied that no abstract gives."""
+    found = []
+    for match in _COUNT.finditer(text):
+        count = int(match[1])
+        if count > MAX_FREE_COUNT or Decimal(count) in known:
+            continue
+        # One or two is too often a correct description, such as "the two systems".
+        if count > papers if match[2] else count > 2:
+            found.append(match[1])
+    return found
+
+
 def unsupported_numbers(text: str, papers: list[dict[str, Any]], user_request: str) -> list[str]:
     """Return numbers in ``text`` that no abstract, title or the user gave.
 
@@ -171,10 +264,13 @@ def unsupported_numbers(text: str, papers: list[dict[str, Any]], user_request: s
     known |= {(value * 100).normalize() for value in fractions if 0 < value < 1}
     as_written = {number.shown for number in given}
 
+    percents = {number.value for number in given if number.percent}
+    percents |= {100 * value for value in fractions if 0 < value < 1}
     prose = _without_calculations(_with_digits(DOI.sub(" ", plain(text))), known)
     for label in _LABELS:
         prose = label.sub(" ", prose)
-    found = []
+    found, prose = _unsupported_shares(prose, source, percents, len(papers))
+    found += _unsupported_counts(_SHARE.sub(" ", prose), known, len(papers))
     for number in _numbers(prose):
         whole = not number.percent and number.decimals == 0 and number.value >= 0
         if whole and (number.value <= MAX_FREE_COUNT or 1900 <= number.value <= 2100):
@@ -203,7 +299,7 @@ _AXES = {
         r"increas\w*|rais\w+|rose|ris(?:e|es|en|ing)|gr(?:ow|ows|ew|own|owing|owth)|higher|more"
         r"|gain\w*|climb\w*|grew",
         r"reduc\w*|decreas\w*|cuts?|cutting|f[ae]ll(?:s|en|ing)?|drop\w*|lower\w*|fewer|less"
-        r"|declin\w*|shr[aiu]nk\w*",
+        r"|declin\w*|shr[aiu]nk\w*|short(?:er|en|ens|ened)|rarer",
     ),
     "quality": (r"improv\w*|better", r"worse\w*|harm\w*|degrad\w*|impair\w*"),
 }
@@ -211,6 +307,37 @@ _DIRECTION = {
     axis: re.compile(rf"\b(?:(?P<up>{up})|(?P<down>{down}))\b", re.IGNORECASE)
     for axis, (up, down) in _AXES.items()
 }
+# What papers measure, with 1 where more is better and -1 where less is.
+_MEASURES = {
+    "accura": 1,
+    "precision": 1,
+    "recall": 1,
+    "quality": 1,
+    "reliab": 1,
+    "agreement": 1,
+    "trust": 1,
+    "speed": 1,
+    "performance": 1,
+    "robust": 1,
+    "safety": 1,
+    "error": -1,
+    "mistake": -1,
+    "hallucinat": -1,
+    "cost": -1,
+    "time": -1,
+    "latency": -1,
+    "bias": -1,
+    "workload": -1,
+    "effort": -1,
+    "failure": -1,
+}
+_REACH = 3  # Words between an effect and what it changes.
+# The effect may belong to another situation than the one the abstract reports.
+_OTHER_CASE = re.compile(
+    r"\b(?:without|when|if|unless|before|after|remov\w+|switch\w+|absen\w+|lack\w*|baseline|may"
+    r"|might|could|would|should|some|sometimes|although|whether|future|unclear|mean|than)\b|\?",
+    re.IGNORECASE,
+)
 _NEGATED = re.compile(
     r"\b(?:not|never|no longer|cannot|failed to|fails to|\w+n't)(?! (?:only|just|merely))"
     r"(?:\s+\w+){0,2}\s*$",
@@ -236,8 +363,46 @@ def _direction(clause: str, axis: str) -> int:
     return signs.pop() if len(signs) == 1 else 0
 
 
+def _effects(clause: str) -> dict[str, int]:
+    """Return which measures the clause says go up (1) or down (-1), judged by nearby words."""
+    words = [(m.start(), m.end(), m[0].casefold()) for m in re.finditer(r"[^\W\d_]+", clause)]
+    signs: list[tuple[int, str, int]] = []
+    for index, (start, end, _) in enumerate(words):
+        for axis, pattern in _DIRECTION.items():
+            if match := pattern.fullmatch(clause, start, end):
+                sign = 1 if match["up"] else -1
+                signs.append((index, axis, -sign if _NEGATED.search(clause[:start]) else sign))
+    effects = {}
+    for index, (_, _, word) in enumerate(words):
+        measure = next((name for name in _MEASURES if word.startswith(name)), None)
+        near = sorted((abs(index - at), axis, sign) for at, axis, sign in signs)
+        if measure is None or not near or near[0][0] > _REACH:
+            continue
+        closest = {(axis, sign) for distance, axis, sign in near if distance == near[0][0]}
+        if len(closest) == 1:
+            axis, sign = closest.pop()
+            effects[measure] = sign * (_MEASURES[measure] if axis == "quality" else 1)
+    return effects
+
+
+def _reversed_effects(text: str, source: list[tuple[str, str]]) -> list[str]:
+    """Return clauses that say a measure moved the other way than every abstract says."""
+    known: dict[str, set[int]] = {}
+    for clause, sentence in source:
+        if not _OTHER_CASE.search(sentence):
+            for measure, sign in _effects(clause).items():
+                known.setdefault(measure, set()).add(sign)
+    return [
+        clause.strip(" -*>|\t.")
+        for clause, sentence in _clauses(text)
+        if not sentence.startswith("our assessment")
+        and not _OTHER_CASE.search(sentence)
+        and any(known.get(measure) == {-sign} for measure, sign in _effects(clause).items())
+    ]
+
+
 def reversed_findings(text: str, papers: list[dict[str, Any]]) -> list[str]:
-    """Return clauses that give a paper's number with the opposite direction."""
+    """Return clauses that report a paper's number or measure with the opposite effect."""
     source = [item for paper in papers for item in _clauses(paper_text(paper))]
     found = []
     for clause, sentence in _clauses(text):
@@ -257,6 +422,7 @@ def reversed_findings(text: str, papers: list[dict[str, Any]]) -> list[str]:
                 said = _direction(clause, axis)
                 if said and same and all(_direction(other, axis) == -said for other in same):
                     found.append(clause.strip(" -*>|\t."))
+    found += _reversed_effects(text, source)
     return list(dict.fromkeys(found))
 
 
@@ -271,7 +437,9 @@ _ABSOLUTE = {
     r"|accura\w+|reliab\w+|safe\w*|success)\b",
     "completely": r"\b(?:completely|entirely|totally|fully|perfectly) (?:\w+-free|eliminat\w+"
     r"|remov\w+|prevent\w+|solv\w+|accurate|reliable|correct|safe)\b",
-    "perfect": r"\bperfect(?:ly)?\b",
+    "perfect": r"\b(?:perfect(?:ly)?|flawless(?:ly)?|infallible|foolproof)\b",
+    "breakthrough": r"\b(?:breakthroughs?|revolution(?:ary|i[sz]\w+)|ground-?breaking"
+    r"|game[ -]chang\w+|unprecedented|unparalleled|silver bullet|miracul\w+)\b",
     "error-free": r"\b(?:error|mistake|hallucination)-free\b",
 }
 _ABSOLUTES = {kind: re.compile(pattern, re.IGNORECASE) for kind, pattern in _ABSOLUTE.items()}
@@ -307,12 +475,12 @@ def wording_problem(text: str, papers: list[dict[str, Any]]) -> str | None:
     problems = []
     if reversed_text := reversed_findings(text, papers):
         problems.append(
-            f"An abstract gives this number with the opposite effect: {_quoted(reversed_text)}. "
+            f"The abstracts report the opposite effect: {_quoted(reversed_text)}. "
             "State the finding as the abstract does."
         )
     if absolute := exaggerations(text, papers):
         problems.append(
-            f"No abstract makes such an absolute claim: {_quoted(absolute)}. Say only what the "
+            f"No abstract makes such a strong claim: {_quoted(absolute)}. Say only what the "
             "abstract says, or start the sentence with 'Our assessment:'."
         )
     return " ".join(problems) or None

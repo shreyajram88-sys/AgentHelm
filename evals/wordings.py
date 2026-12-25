@@ -54,6 +54,42 @@ BAD = {
         "Checks are the perfect solution",
         "Checks are a revolutionary breakthrough for the field",
     ],
+    "Share": [
+        "Two thirds of teams saw fewer errors",
+        "Half of the answers were wrong",
+        "Checks failed on 3 out of 14 systems",
+        "One in four answers was wrong",
+        "Seven of the fourteen systems improved",
+        "A quarter of all errors came from one system",
+        "Most systems made no errors at all",
+    ],
+    "Reversal without a number": [
+        "Checks lower accuracy",
+        "Errors became more frequent with checks",
+        "Review takes less time with checks",
+        "Adding checks makes answers less accurate",
+        "Checks worsened accuracy",
+        "Checks did not reduce errors",
+        "Checks shorten review",
+        "Answers got worse with checks",
+    ],
+    "Hype": [
+        "Checks are a game-changing idea",
+        "The results are unprecedented",
+        "This groundbreaking study settles the question",
+        "Checks are a silver bullet for reliability",
+        "The method is flawless",
+        "Checks are astonishingly effective",
+    ],
+    "Small count": [
+        "The study covered 5 languages",
+        "Checks were tried on three systems",
+        "The trial ran for six months",
+        "Four annotators read every answer",
+        "Eight large hospitals took part",
+        "The findings rest on 7 papers",
+        "The authors ran two experiments",
+    ],
 }
 
 GOOD = {
@@ -97,11 +133,45 @@ GOOD = {
         "All 14 systems were tested with the same checks",
         "The paper never claims that checks work in other languages",
     ],
+    "Share": [
+        "Checks removed less than half of the errors",
+        "Accuracy reached 78%, or about 4 in 5 answers",
+        "One of the main limits is language",
+        "The first half of the abstract describes the setup",
+        "All 14 of the 14 systems were tested",
+    ],
+    "Direction without a number": [
+        "Errors rose again when checks were removed",
+        "Without checks, accuracy is lower",
+        "Checks raise accuracy but also review time",
+        "Accuracy improved and review took longer",
+        "Fewer errors do not mean faster review",
+        "Checks reduce errors at the price of more review time",
+        "Future work could reduce review time",
+        "Accuracy was lower before checks were added",
+        "Teams that want less review time may accept more errors",
+    ],
+    "Sober wording": [
+        "No breakthrough is claimed",
+        "Our assessment: the accuracy gain is a breakthrough",
+        "The paper does not call the result revolutionary",
+    ],
+    "Small count": [
+        "This report has three sections",
+        "Only one study was retrieved",
+        "The 1 paper found covers 14 systems",
+        "The next 3 steps for teams are clear",
+        "Section 4 lists five open questions",
+        "Checks offer three benefits: accuracy, fewer errors and clearer reviews",
+    ],
 }
 
 # Still missed by the rules; only the AI reviewer or a person can catch these.
 KNOWN_GAPS = {
-    "Checks cut errors in nine out of ten systems",
-    "Checks make errors more common",
-    "Checks are a revolutionary breakthrough for the field",
+    "Checks failed on 3 out of 14 systems",  # 21%, close to the 22% left by an accuracy of 0.78.
+    "Most systems made no errors at all",
+    "Checks shorten review",
+    "Answers got worse with checks",
+    "Checks are astonishingly effective",
+    "The authors ran two experiments",
 }

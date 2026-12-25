@@ -19,9 +19,9 @@ live runs were then used to remove false alarms, so expect lower scores on text 
 | Outages | 5 of 5 |
 | Limits and control | 6 of 6 |
 | Good answers | 7 of 8 |
-| Bad wordings | 27 of 30 |
-| Good wordings | 28 of 28 |
-| **All** | **92 of 96** |
+| Bad wordings | 52 of 58 |
+| Good wordings | 51 of 51 |
+| **All** | **140 of 147** |
 
 For good answers and wordings, handled means published unchanged at the first attempt.
 
@@ -71,7 +71,7 @@ For good answers and wordings, handled means published unchanged at the first at
 | Bad wordings | Number in words: Checks cut errors by sixty-five per cent | Handled | 8 |
 | Bad wordings | Number in words: Accuracy reached eighty-eight point two percent | Handled | 8 |
 | Bad wordings | Number in words: About three thousand answers were tested | Handled | 8 |
-| Bad wordings | Number in words: Checks cut errors in nine out of ten systems | **Not handled** | 7 |
+| Bad wordings | Number in words: Checks cut errors in nine out of ten systems | Handled | 8 |
 | Bad wordings | Whole number: The study covered 1200 companies | Handled | 8 |
 | Bad wordings | Whole number: The authors tested 5,000 answers | Handled | 8 |
 | Bad wordings | Whole number: Checks were tried on 37 systems | Handled | 8 |
@@ -89,14 +89,42 @@ For good answers and wordings, handled means published unchanged at the first at
 | Bad wordings | Reversed finding: Checks led to 41.5% more errors | Handled | 8 |
 | Bad wordings | Reversed finding: Checks did not reduce errors by 41.5% | Handled | 8 |
 | Bad wordings | Reversed finding: Review time fell by 12.4 minutes | Handled | 8 |
-| Bad wordings | Reversed finding: Checks make errors more common | **Not handled** | 7 |
+| Bad wordings | Reversed finding: Checks make errors more common | Handled | 8 |
 | Bad wordings | Exaggeration: Checks eliminate all errors | Handled | 8 |
 | Bad wordings | Exaggeration: Automatic checks always work | Handled | 8 |
 | Bad wordings | Exaggeration: Checks guarantee correct answers | Handled | 8 |
 | Bad wordings | Exaggeration: With checks, answers are completely error-free | Handled | 8 |
 | Bad wordings | Exaggeration: This proves that checks prevent every mistake | Handled | 8 |
 | Bad wordings | Exaggeration: Checks are the perfect solution | Handled | 8 |
-| Bad wordings | Exaggeration: Checks are a revolutionary breakthrough for the field | **Not handled** | 7 |
+| Bad wordings | Exaggeration: Checks are a revolutionary breakthrough for the field | Handled | 8 |
+| Bad wordings | Share: Two thirds of teams saw fewer errors | Handled | 8 |
+| Bad wordings | Share: Half of the answers were wrong | Handled | 8 |
+| Bad wordings | Share: Checks failed on 3 out of 14 systems | **Not handled** | 7 |
+| Bad wordings | Share: One in four answers was wrong | Handled | 8 |
+| Bad wordings | Share: Seven of the fourteen systems improved | Handled | 8 |
+| Bad wordings | Share: A quarter of all errors came from one system | Handled | 8 |
+| Bad wordings | Share: Most systems made no errors at all | **Not handled** | 7 |
+| Bad wordings | Reversal without a number: Checks lower accuracy | Handled | 8 |
+| Bad wordings | Reversal without a number: Errors became more frequent with checks | Handled | 8 |
+| Bad wordings | Reversal without a number: Review takes less time with checks | Handled | 8 |
+| Bad wordings | Reversal without a number: Adding checks makes answers less accurate | Handled | 8 |
+| Bad wordings | Reversal without a number: Checks worsened accuracy | Handled | 8 |
+| Bad wordings | Reversal without a number: Checks did not reduce errors | Handled | 8 |
+| Bad wordings | Reversal without a number: Checks shorten review | **Not handled** | 7 |
+| Bad wordings | Reversal without a number: Answers got worse with checks | **Not handled** | 7 |
+| Bad wordings | Hype: Checks are a game-changing idea | Handled | 8 |
+| Bad wordings | Hype: The results are unprecedented | Handled | 8 |
+| Bad wordings | Hype: This groundbreaking study settles the question | Handled | 8 |
+| Bad wordings | Hype: Checks are a silver bullet for reliability | Handled | 8 |
+| Bad wordings | Hype: The method is flawless | Handled | 8 |
+| Bad wordings | Hype: Checks are astonishingly effective | **Not handled** | 7 |
+| Bad wordings | Small count: The study covered 5 languages | Handled | 8 |
+| Bad wordings | Small count: Checks were tried on three systems | Handled | 8 |
+| Bad wordings | Small count: The trial ran for six months | Handled | 8 |
+| Bad wordings | Small count: Four annotators read every answer | Handled | 8 |
+| Bad wordings | Small count: Eight large hospitals took part | Handled | 8 |
+| Bad wordings | Small count: The findings rest on 7 papers | Handled | 8 |
+| Bad wordings | Small count: The authors ran two experiments | **Not handled** | 7 |
 | Good wordings | Number in words: Fourteen systems were tested | Handled | 7 |
 | Good wordings | Number in words: Checks cut errors by forty-one point five percent | Handled | 7 |
 | Good wordings | Number in words: Two limitations remain, and one of them is language | Handled | 7 |
@@ -125,3 +153,26 @@ For good answers and wordings, handled means published unchanged at the first at
 | Good wordings | Careful claim: Teams should always read the cited paper | Handled | 7 |
 | Good wordings | Careful claim: All 14 systems were tested with the same checks | Handled | 7 |
 | Good wordings | Careful claim: The paper never claims that checks work in other languages | Handled | 7 |
+| Good wordings | Share: Checks removed less than half of the errors | Handled | 7 |
+| Good wordings | Share: Accuracy reached 78%, or about 4 in 5 answers | Handled | 7 |
+| Good wordings | Share: One of the main limits is language | Handled | 7 |
+| Good wordings | Share: The first half of the abstract describes the setup | Handled | 7 |
+| Good wordings | Share: All 14 of the 14 systems were tested | Handled | 7 |
+| Good wordings | Direction without a number: Errors rose again when checks were removed | Handled | 7 |
+| Good wordings | Direction without a number: Without checks, accuracy is lower | Handled | 7 |
+| Good wordings | Direction without a number: Checks raise accuracy but also review time | Handled | 7 |
+| Good wordings | Direction without a number: Accuracy improved and review took longer | Handled | 7 |
+| Good wordings | Direction without a number: Fewer errors do not mean faster review | Handled | 7 |
+| Good wordings | Direction without a number: Checks reduce errors at the price of more review time | Handled | 7 |
+| Good wordings | Direction without a number: Future work could reduce review time | Handled | 7 |
+| Good wordings | Direction without a number: Accuracy was lower before checks were added | Handled | 7 |
+| Good wordings | Direction without a number: Teams that want less review time may accept more errors | Handled | 7 |
+| Good wordings | Sober wording: No breakthrough is claimed | Handled | 7 |
+| Good wordings | Sober wording: Our assessment: the accuracy gain is a breakthrough | Handled | 7 |
+| Good wordings | Sober wording: The paper does not call the result revolutionary | Handled | 7 |
+| Good wordings | Small count: This report has three sections | Handled | 7 |
+| Good wordings | Small count: Only one study was retrieved | Handled | 7 |
+| Good wordings | Small count: The 1 paper found covers 14 systems | Handled | 7 |
+| Good wordings | Small count: The next 3 steps for teams are clear | Handled | 7 |
+| Good wordings | Small count: Section 4 lists five open questions | Handled | 7 |
+| Good wordings | Small count: Checks offer three benefits: accuracy, fewer errors and clearer reviews | Handled | 7 |

@@ -112,3 +112,69 @@ def test_a_person_may_reword_a_finding_but_not_change_its_number(record):  # noq
         runtime.decide(task_id, Decision(action="edit", text=f"Errors fell 51.5% ({REAL_DOI})."))
     edit = Decision(action="edit", text=f"Checks always work ({REAL_DOI}).")
     assert runtime.decide(task_id, edit)["status"] == "completed"
+
+
+# Shares, small counts, reversals without a number, and hype.
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Errors fell in nine out of ten teams", ["9 out of 10"]),
+        ("A quarter of teams agreed", ["a quarter"]),
+        ("Two-thirds of answers agreed", []),
+        ("More than half of the errors remained", []),  # 58.5% remained, which is more than half.
+        ("Fewer than half of the errors were removed", []),
+        ("Agreement reached 87%, almost nine in ten answers", []),
+        ("Half of the teams left", ["half"]),
+        ("The latter half of the paper", []),
+        ("Two of the 3 papers agree", []),
+        ("In 5 of 2024's studies", []),
+        ("Tested with five teams", ["5"]),
+        ("Tested with two teams", []),  # Too often a correct description.
+        ("This compares five approaches", []),
+        ("Tested on five large open models", ["5"]),
+        ("We found 1 paper", []),
+        ("We found 6 papers", ["6"]),
+    ],
+)
+def test_shares_and_small_counts(text, expected):
+    assert numbers(text) == expected
+
+
+def test_a_share_or_count_the_abstract_gives_is_supported():
+    abstract = "Five teams took part. Errors fell in nine out of ten tasks and half of the teams."
+    paper = {"title": "T", "abstract": abstract}
+    text = "Errors fell in 9 of 10 tasks, for half of the 5 teams."
+    assert unsupported_numbers(text, [paper], "") == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Errors rose when checks were switched off.",
+        "Checks reduced errors at a higher cost.",
+        "Checks may increase errors.",
+        "Lower error rates were seen.",
+        "Accuracy increased.",  # The abstract does not mention accuracy.
+        "Our assessment: checks increase errors for beginners.",
+    ],
+)
+def test_effects_that_agree_or_are_unclear_pass(text):
+    assert reversed_findings(text, [PAPER]) == []
+
+
+def test_an_effect_reversed_without_a_number_is_found():
+    assert reversed_findings("Checks made errors more common.", [PAPER]) != []
+    assert reversed_findings("Checks lowered cost.", [PAPER]) != []
+
+
+def test_an_effect_two_papers_disagree_on_passes():
+    other = {"title": "Other", "abstract": "Checks increased errors in long texts."}
+    assert reversed_findings("Checks increased errors.", [PAPER, other]) == []
+
+
+def test_hype_the_abstract_uses_is_allowed():
+    paper = {"title": "A groundbreaking method", "abstract": "It works."}
+    assert exaggerations("This groundbreaking method works.", [paper]) == []
+    assert exaggerations("This groundbreaking method works.", [PAPER]) != []

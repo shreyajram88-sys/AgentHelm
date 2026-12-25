@@ -66,9 +66,9 @@ AgentHelm is given problems on purpose, and what it does is scored:
 | Outages | 5 of 5 |
 | Limits and control | 6 of 6 |
 | Good answers | 7 of 8 |
-| Bad wordings | 27 of 30 |
-| Good wordings | 28 of 28 |
-| **All** | **92 of 96** |
+| Bad wordings | 52 of 58 |
+| Good wordings | 51 of 51 |
+| **All** | **140 of 147** |
 
 ```powershell
 python -m evals
@@ -80,10 +80,11 @@ Before a draft is published, AgentHelm's own code checks that:
 
 - every citation is a paper it retrieved
 - every number is in an abstract or the question, written as digits or words. Correct rounding passes, and so does a calculation that shows its working, such as `58.5% (100 - 41.5)`
-- no finding is reported with the paper's number but the opposite effect
-- no absolute claim, such as "eliminates all errors", goes beyond the abstracts, unless it is marked "Our assessment:"
+- shares such as "nine out of ten" or "two thirds", and small counts such as "five teams", match the abstracts
+- no finding is reported with the opposite effect, such as errors going up when every abstract says they went down
+- no absolute claim or hype, such as "eliminates all errors" or "a breakthrough", goes beyond the abstracts, unless it is marked "Our assessment:"
 
-These rules compare numbers and clear words, not meaning. Small counts up to 10 are not checked, and subtler misstatements still need the AI reviewer or a person.
+These rules compare numbers and clear words, not meaning. Invented counts of one or two, and claims without a clear number, measure or strong word, still need the AI reviewer or a person.
 
 ## Run the API
 
