@@ -60,7 +60,25 @@ def _address(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+_PASSED_ON = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip")
+
+
+def _on_this_computer(request: Request) -> bool:
+    """Tell the person running the server from a visitor.
+
+    A tunnel or proxy also connects from this computer, so its headers and address are checked too.
+    """
+    here = {"127.0.0.1", "::1"}
+    return (
+        _address(request) in here
+        and request.url.hostname in here | {"localhost"}
+        and not any(name in request.headers for name in _PASSED_ON)
+    )
+
+
 def _start_session(request: Request, response: Response, account: Account) -> dict[str, str]:
+    if _on_this_computer(request):
+        request.app.state.accounts.claim(account)
     response.set_cookie(
         COOKIE,
         request.app.state.accounts.open_session(account),

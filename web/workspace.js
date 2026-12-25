@@ -4,7 +4,7 @@ const LABELS = {
   running: "In progress", paused: "Paused", awaiting_approval: "Waiting for you",
   completed: "Completed", rejected: "Rejected", failed: "Failed",
 };
-let session = { live_available: false, can_unlock_live: false };
+let session = { owner: false, runs_left: null, live_available: false, can_unlock_live: false };
 let mode = "mock";
 let current = null; // The run on the screen.
 let shown = ""; // Its last drawn content, so nothing is redrawn while a person reads or types.
@@ -197,13 +197,24 @@ async function act(path, body) {
   }
 }
 
-// Leads to the Live card in Settings, which has the key box or says why Live is off.
+// Visitors cannot use Live or more than their free runs here, so they are shown how to go on.
+function showOwnCopy(why) {
+  document.body.classList.remove("side-open");
+  $("own-why").textContent = why;
+  $("own-dialog").showModal();
+}
+
+// Leads to the Live card in Settings, or tells a visitor how to get Live.
 async function askForLive() {
+  if (!session.owner) {
+    showOwnCopy("Live gives real answers with real AI. It runs on your own copy, with your own Groq key.");
+    return;
+  }
   await go("settings");
   const card = $("live-card");
   if (!card) return;
   card.scrollIntoView({ block: "center" });
-  (card.querySelector("input") || card).focus();
+  card.focus();
 }
 
 function setMode(next) {
@@ -218,6 +229,12 @@ function setMode(next) {
 
 function askForRun() {
   document.body.classList.remove("side-open");
+  if (session.runs_left === 0) {
+    showOwnCopy("You have used your free runs. Your own copy has no run limit and gives real answers.");
+    return;
+  }
+  $("runs-left").textContent = session.runs_left === null ? ""
+    : `You have ${session.runs_left} free ${session.runs_left === 1 ? "run" : "runs"} left.`;
   $("new-problem").textContent = "";
   $("approval").checked = preference("approval") === "yes";
   $("sample-note").hidden = mode === "live";
@@ -234,6 +251,8 @@ async function startRun(event) {
     $("new-dialog").close();
     $("task").value = "";
     await open(run.number);
+    session = await call("/api/session");
+    drawSession();
   } catch (error) {
     $("new-problem").textContent = error.message;
   } finally {
@@ -270,7 +289,8 @@ function drawSession() {
   $("who").textContent = $("who").title = session.email;
   $("mode-live").setAttribute("aria-disabled", String(!session.live_available));
   const how = session.live_available ? "For a real answer, choose Live at the top and start a new run."
-    : session.can_unlock_live ? "For a real answer, unlock Live in Settings." : "Live is switched off on this server.";
+    : session.owner ? "Live is switched off on this server." : "For real answers:";
+  document.querySelectorAll(".get-own").forEach((node) => { node.hidden = session.owner; });
   document.querySelectorAll(".how-live").forEach((node) => { node.textContent = how; });
 }
 
@@ -280,6 +300,9 @@ async function load() {
   $("account-form").addEventListener("submit", deleteAccount);
   $("new-run").addEventListener("click", askForRun);
   $("first-run").addEventListener("click", askForRun);
+  document.querySelectorAll(".get-own").forEach((node) => {
+    node.addEventListener("click", () => showOwnCopy("Your own copy has no run limit and gives real answers, with your own Groq key."));
+  });
   $("new-form").addEventListener("submit", startRun);
   $("open-settings").addEventListener("click", showSettings);
   $("pause").addEventListener("click", () => act(current.status === "running" ? "pause" : "resume"));

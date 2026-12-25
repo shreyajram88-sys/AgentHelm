@@ -2,6 +2,7 @@
 .venv/
 /runs/
 /workspace/
+.env.new
 __pycache__/
 *.py[cod]
 .pytest_cache/

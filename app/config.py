@@ -116,6 +116,8 @@ class Settings(BaseSettings):
     run_store_dir: str = "runs"
     # Let visitors make their own accounts in the app.
     open_sign_up: bool = True
+    # Mock runs a visitor may start before needing their own copy; 0 turns the limit off.
+    free_runs: int = Field(default=2, ge=0)
     # The app screen keeps its accounts, run list and saved runs here.
     workspace_dir: str = "workspace"
     # Mock runs on the app screen wait this long between steps, so they can be followed.

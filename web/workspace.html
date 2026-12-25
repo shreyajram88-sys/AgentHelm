@@ -69,7 +69,7 @@
       <h2>Output</h2>
       <section class="output">
         <header><h3 id="output-title"></h3><p id="budget"></p></header>
-        <p id="sample" class="sample" hidden><strong>Sample answer. Your question is not used in Mock.</strong> <span class="how-live"></span></p>
+        <p id="sample" class="sample" hidden><strong>Sample answer. Your question is not used in Mock.</strong> <span class="how-live"></span> <button type="button" class="link get-own" hidden>Get your own AgentHelm</button></p>
         <div class="document" id="document"></div>
         <div id="decision" class="decision" hidden>
           <label for="held">Waiting for your approval. Edit the text if you like.</label>
@@ -100,9 +100,10 @@
     <h2 id="new-title">New orchestration run</h2>
     <label for="task">Research question</label>
     <textarea id="task" rows="4" maxlength="20000" required></textarea>
-    <p id="sample-note" class="sample" hidden><strong>Mock gives a sample answer. Your question is not used.</strong> <span class="how-live"></span></p>
+    <p id="sample-note" class="sample" hidden><strong>Mock gives a sample answer. Your question is not used.</strong></p>
     <p id="mode-note" class="note"></p>
     <label class="option"><input type="checkbox" id="approval"> Ask me before publishing the answer</label>
+    <p id="runs-left" class="note"></p>
     <p id="new-problem" class="problem" role="alert"></p>
     <div class="actions">
       <button type="submit" class="button primary" id="start">Start run</button>
@@ -125,6 +126,25 @@
     <button type="button" class="button primary" id="delete">Delete run</button>
     <button type="button" class="button" data-close>Keep it</button>
   </div>
+</dialog>
+
+<dialog id="own-dialog" aria-labelledby="own-title">
+  <h2 id="own-title">Get your own AgentHelm</h2>
+  <p id="own-why"></p>
+  <ol class="steps">
+    <li>Get a free API key from <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Groq</a>. It stays on your computer.</li>
+    <li>Install <a href="https://www.python.org/downloads/" target="_blank" rel="noopener noreferrer">Python 3.11 or newer</a>, then <a href="https://github.com/shreyajram88-sys/AgentHelm/archive/refs/heads/main.zip">download AgentHelm</a> and unzip it.</li>
+    <li>Open a terminal in that folder and run these, one at a time:
+      <pre>python -m venv .venv
+.venv\Scripts\activate
+python -m pip install -e .
+python -m app.setup
+python -m uvicorn app.main:app</pre>
+      On Mac or Linux, the second line is <code>source .venv/bin/activate</code>.</li>
+    <li>Open <strong>http://localhost:8000</strong> and create your account. You are the owner there, with Live and no run limit.</li>
+  </ol>
+  <p class="note">More help is in the <a href="https://github.com/shreyajram88-sys/AgentHelm#get-your-own-copy" target="_blank" rel="noopener noreferrer">README</a>.</p>
+  <div class="actions"><button type="button" class="button" data-close>Close</button></div>
 </dialog>
 
 <dialog id="account-dialog" aria-labelledby="account-title">

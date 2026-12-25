@@ -29,7 +29,10 @@ def desk(tmp_path):
 
     def open_desk(step_seconds=0.0, **values):
         settings = Settings(
-            _env_file=None, workspace_dir=str(tmp_path), mock_step_seconds=step_seconds, **values
+            _env_file=None,
+            workspace_dir=str(tmp_path),
+            mock_step_seconds=step_seconds,
+            **{"free_runs": 0, **values},
         )
         app = create_app(settings)
         client = TestClient(app)

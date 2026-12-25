@@ -89,22 +89,31 @@ function secretCard(title, note, fields, action, send) {
 }
 
 function liveCard() {
-  if (session.can_unlock_live) {
-    const key = secretField("Access key", "off");
-    return secretCard("Unlock Live mode", "Only for the owner of this server. Paste the access key: the AGENTHELM_ACCESS_KEY line in the server's .env file. It is not your Groq API key, so never paste that here. You do this once.",
-      [key], "Unlock", async () => {
-        await call("/api/owner", { access_key: key.input.value });
-        session = await call("/api/session");
-        drawSession();
-        toast("Live mode is unlocked for your account.");
-        go("settings");
-      });
-  }
   const card = make("section", "card");
+  if (!session.owner) {
+    card.append(make("h2", "", "Get your own AgentHelm"),
+      make("p", "", session.runs_left === null ? "Get real answers with your own Groq key."
+        : `Free runs left here: ${session.runs_left}. Your own copy has no run limit and gives real answers with your own Groq key.`),
+      button("Show me how", () => showOwnCopy("Your own copy has no run limit and gives real answers, with your own Groq key."), "button primary"));
+    return card;
+  }
   card.append(make("h2", "", "Live mode"), make("p", "", session.live_available
-    ? "Unlocked for your account. Choose Live or Mock at the top before you start a run."
-    : "Switched off on this server, so every run gives a sample answer."));
+    ? "On for your account, because you own this server. Choose Live or Mock at the top before you start a run."
+    : "Switched off on this server, so every run gives a sample answer. To turn it on, run python -m app.setup on the server and restart it."));
   return card;
+}
+
+// For an owner who signs in with another account or from another device.
+function ownerCard() {
+  const key = secretField("Access key", "off");
+  return secretCard("Is this your server?", "Only for the person who runs it. Paste AGENTHELM_ACCESS_KEY from its .env file to use Live here. This is not a Groq key.",
+    [key], "Unlock Live", async () => {
+      await call("/api/owner", { access_key: key.input.value });
+      session = await call("/api/session");
+      drawSession();
+      toast("Live mode is unlocked for your account.");
+      go("settings");
+    });
 }
 
 function accountCards() {
@@ -270,7 +279,7 @@ const PAGES = {
     const live = liveCard();
     live.id = "live-card";
     live.tabIndex = -1;
-    return [live, card, ...accountCards(), about];
+    return [live, card, ...accountCards(), about, ...(session.can_unlock_live ? [ownerCard()] : [])];
   } },
 };
 

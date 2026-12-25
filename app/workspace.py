@@ -50,6 +50,10 @@ class NotAllowed(RuntimeError):
     """The person may not do this."""
 
 
+class NoRunsLeft(NotAllowed):
+    """A visitor has used every free run."""
+
+
 class DeskBusy(RuntimeError):
     """Too many runs are working already."""
 
@@ -67,8 +71,23 @@ class RunDesk:
 
     # Runs ---------------------------------------------------------------------------------
 
-    def start(self, user: int, task: str, mode: Mode, require_approval: bool = False) -> int:
-        """Start a run and return its number, once the engine has accepted it."""
+    def started(self, user: int) -> int:
+        """How many runs a person has ever started, deleted ones included."""
+        rows = self._rows("SELECT number FROM last_numbers WHERE user = ?", user)
+        return rows[0]["number"] if rows else 0
+
+    def start(
+        self,
+        user: int,
+        task: str,
+        mode: Mode,
+        require_approval: bool = False,
+        most: int | None = None,
+    ) -> int:
+        """Start a run and return its number, once the engine has accepted it.
+
+        ``most`` is how many runs this person may ever start.
+        """
         if len(self._rows("SELECT 1 FROM runs WHERE user = ?", user)) >= MAX_SAVED_RUNS:
             raise DeskBusy(f"You have {MAX_SAVED_RUNS} saved runs. Delete some to start another.")
         runtime = self._runtime(mode)
@@ -76,6 +95,10 @@ class RunDesk:
         words = " ".join(task.split())
         title = words if len(words) <= 80 else f"{words[:79]}…"
         with self._lock:
+            if most is not None and self.started(user) >= most:
+                raise NoRunsLeft(
+                    f"You have used your {most} free runs. Get your own AgentHelm to continue."
+                )
             self._launch(
                 user,
                 runtime,

@@ -25,7 +25,28 @@ Python 3.11+, LangGraph, LangChain Core/OpenAI, Pydantic v2, FastAPI, pytest, py
 
 See [architecture](docs/architecture.md) and [workflow](docs/workflow.md). The implementation keeps orchestration, agent logic, tools, and HTTP schemas separate. It executes one ready subtask at a time while preserving dependencies in the plan.
 
-## Install
+## Get your own copy
+
+You need [Python 3.11 or newer](https://www.python.org/downloads/) and, for real answers, a free [Groq API key](https://console.groq.com/keys).
+
+1. [Download AgentHelm](https://github.com/shreyajram88-sys/AgentHelm/archive/refs/heads/main.zip) and unzip it.
+2. Open a terminal in that folder and run these, one at a time:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install -e .
+python -m app.setup
+python -m uvicorn app.main:app
+```
+
+On Mac or Linux, the second line is `source .venv/bin/activate`. If PowerShell refuses it, type `cmd` first and run the line again.
+
+`python -m app.setup` asks for your Groq key and saves it in `.env` on your computer. Press Enter without a key to use Mock only, which gives sample answers.
+
+3. Open <http://localhost:8000> and create your account. The first account made on the computer that runs AgentHelm is its owner, with Live mode and no run limit.
+
+## Install for development
 
 ```powershell
 py -3.11 -m venv .venv
@@ -68,7 +89,7 @@ In mock mode the agents work on a built-in sample with a wrong number in the fir
 
 **Accounts.** Everyone sees only their own runs. Passwords are stored as scrypt hashes and sign-in cookies as SHA-256 hashes, sessions end after 30 days, and repeated guesses are refused. Emails are not verified, and no email is sent. To replace a forgotten password, run `python -m app.accounts reset EMAIL` on the server. Set `AGENTHELM_OPEN_SIGN_UP=false` to stop new accounts.
 
-**Live mode** spends the owner's model allowance, so only the owner can use it: sign in, open Settings and enter `AGENTHELM_ACCESS_KEY` once.
+**Visitors and the owner.** Live mode spends the owner's model allowance, so only the owner can use it. A visitor gets 2 mock runs (`AGENTHELM_FREE_RUNS`) and is then shown how to get their own copy. You become the owner by signing in on the computer that runs the server. From another device, enter `AGENTHELM_ACCESS_KEY` once under Settings.
 
 ### In Docker
 

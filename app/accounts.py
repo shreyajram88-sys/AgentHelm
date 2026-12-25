@@ -162,6 +162,14 @@ class Accounts:
         self._change("DELETE FROM sessions WHERE account = ?", row["id"])
         return True
 
+    def claim(self, account: Account) -> None:
+        """Make this account the owner if the server has none yet."""
+        self._change(
+            "UPDATE accounts SET owner = 1 "
+            "WHERE id = ? AND NOT EXISTS (SELECT 1 FROM accounts WHERE owner = 1)",
+            account.id,
+        )
+
     def make_owner(self, account: Account) -> None:
         self._change("UPDATE accounts SET owner = 1 WHERE id = ?", account.id)
 

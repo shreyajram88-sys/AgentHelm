@@ -9,6 +9,7 @@ from app.accounts import COOKIE, Accounts
 from app.config import Settings
 from app.main import create_app
 from tests.test_access import KEY, live
+from tests.test_replay import offline  # noqa: F401
 from tests.test_workspace import PASSWORD, enter, follow, start
 
 
@@ -219,7 +220,7 @@ def test_runs_made_before_accounts_go_to_the_first_account(server, tmp_path):
                 (number, f"t{number}", title),
             )
     database.close()
-    app = server()
+    app = server(free_runs=0)
     ada, bob = TestClient(app), TestClient(app)
     enter(ada, "ada@example.com")
     enter(bob, "bob@example.com")
@@ -271,3 +272,97 @@ def test_the_login_page_and_its_script_are_served(server):
     script = client.get("/static/login.js").text
     assert "innerHTML" not in script
     assert "localStorage" not in script  # A password must never be kept in the browser's storage.
+
+
+def here(app, **headers):
+    """A browser on the same computer as the server."""
+    return TestClient(
+        app, base_url="http://localhost:8000", client=("127.0.0.1", 5000), headers=headers
+    )
+
+
+def is_owner(client):
+    return client.get("/api/session").json()["owner"]
+
+
+def test_whoever_runs_the_server_is_its_owner_without_a_key(server, tmp_path):
+    app = live_server(server, tmp_path)
+    stranger = TestClient(app)
+    enter(stranger, "stranger@example.com")
+    assert not is_owner(stranger)
+    owner = here(app)
+    enter(owner, "ada@example.com")
+    assert is_owner(owner)
+    assert owner.get("/api/session").json()["live_available"] is True
+    second = here(app)
+    enter(second, "bob@example.com")
+    assert not is_owner(second)  # Only one account becomes the owner this way.
+
+
+def test_an_older_account_becomes_owner_when_it_signs_in_on_this_computer(server):
+    app = server()
+    enter(TestClient(app), "ada@example.com")
+    client = here(app)
+    enter(client, "ada@example.com")
+    assert is_owner(client)
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-Forwarded-For": "203.0.113.9"},
+        {"CF-Connecting-IP": "203.0.113.9"},
+        {"Forwarded": "for=203.0.113.9"},
+        {"X-Forwarded-Host": "abc.example.com"},
+        {"Host": "abc.trycloudflare.com"},
+    ],
+)
+def test_visitors_through_a_public_link_never_become_owner(server, headers):
+    client = here(server(), **headers)
+    enter(client)
+    assert not is_owner(client)
+
+
+def test_visitors_get_two_runs_and_the_owner_any_number(server):
+    app = server()
+    owner, visitor = here(app), TestClient(app)
+    enter(owner, "ada@example.com")
+    enter(visitor, "bob@example.com")
+    left = []
+    for _ in range(2):
+        left.append(visitor.get("/api/session").json()["runs_left"])
+        follow(visitor, start(visitor)["number"])
+    visitor.delete("/api/runs/1")  # Deleting a run does not give another.
+    left.append(visitor.get("/api/session").json()["runs_left"])
+    assert left == [2, 1, 0]
+    refused = visitor.post("/api/runs", json={"task": "A third one"})
+    assert refused.status_code == 403
+    assert "your own AgentHelm" in refused.json()["detail"]
+    assert visitor.get("/api/runs/2").json()["status"] == "completed"  # Old runs stay readable.
+    for _ in range(3):
+        follow(owner, start(owner)["number"])
+    assert owner.get("/api/session").json()["runs_left"] is None
+
+
+def test_the_free_runs_can_be_changed_or_unlimited(server):
+    client = TestClient(server(free_runs=0))
+    enter(client)
+    assert client.get("/api/session").json()["runs_left"] is None
+
+
+def test_no_tool_on_the_app_screen_reaches_the_network(server, tmp_path, offline):  # noqa: F811
+    desk = live_server(server, tmp_path).state.desk
+    offline()  # Tools are called directly, because the test client opens a local connection.
+    for tool in desk.tools():
+        numbers = {"integer", "number"}
+        values = {item["name"]: 1 if item["type"] in numbers else "x" for item in tool["fields"]}
+        assert "leave the recording" not in str(desk.try_tool(tool["name"], values))
+
+
+def test_the_page_tells_visitors_how_to_get_their_own_copy(server):
+    client = TestClient(server())
+    enter(client)
+    page = client.get("/app").text
+    assert "https://github.com/shreyajram88-sys/AgentHelm" in page
+    assert "python -m app.setup" in page
+    assert "https://console.groq.com/keys" in page

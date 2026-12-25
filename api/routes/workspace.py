@@ -65,12 +65,20 @@ REFUSALS = (
 def session(request: Request, desk: Desk, user: User) -> dict[str, Any]:
     """Who is signed in and what they may do, so no control is offered that cannot work."""
     live = not desk.settings.mock_mode
+    most = _most_runs(desk, user)
     return {
         "version": request.app.version,
         "email": user.email,
+        "owner": user.owner,
+        "runs_left": None if most is None else max(0, most - desk.started(user.id)),
         "live_available": live and user.owner,
         "can_unlock_live": live and not user.owner,
     }
+
+
+def _most_runs(desk: RunDesk, user: Account) -> int | None:
+    """Visitors get a few free runs on the owner's computer; the owner has no limit."""
+    return None if user.owner else desk.settings.free_runs or None
 
 
 def _allow(mode: str, desk: RunDesk, user: Account) -> None:
@@ -90,7 +98,13 @@ def list_runs(desk: Desk, user: User) -> dict[str, Any]:
 def start_run(payload: NewRun, desk: Desk, user: User) -> dict[str, Any]:
     try:
         _allow(payload.mode, desk, user)
-        number = desk.start(user.id, payload.task, payload.mode, payload.require_approval)
+        number = desk.start(
+            user.id,
+            payload.task,
+            payload.mode,
+            payload.require_approval,
+            _most_runs(desk, user),
+        )
         return desk.describe(user.id, number)
     except REFUSALS as exc:
         raise _refusal(exc) from exc
