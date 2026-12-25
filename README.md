@@ -1,5 +1,7 @@
 ﻿# AgentHelm — Phase 2
 
+[![CI](https://github.com/shreyajram88-sys/AgentHelm/actions/workflows/ci.yml/badge.svg)](https://github.com/shreyajram88-sys/AgentHelm/actions/workflows/ci.yml)
+
 AgentHelm is a modular multi-agent orchestration foundation. A Supervisor plans work, delegates dependency-ordered subtasks to specialist agents, routes tool access through an authorized registry, sends outputs through a Reviewer, and synthesizes the accepted result. The offline workflow is deterministic and needs no API key.
 
 ## Features
@@ -55,6 +57,8 @@ Example: `POST http://127.0.0.1:8000/tasks` with JSON `{"task":"Research reliabi
 Live runs are saved in `runs/` after every step, including the request text, retrieved papers and drafts, but never API keys. If a run fails or the computer sleeps, `POST /tasks/{task_id}/resume` or `python -m examples.run_groq_demo --live --resume TASK_ID` continues it without repeating approved steps. Set `AGENTHELM_RUN_STORE_DIR=` to turn saving off; saved files can be deleted at any time.
 
 ## Tests and lint
+
+GitHub Actions runs these checks and the mock demo on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.
 
 ```powershell
 pytest

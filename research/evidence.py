@@ -24,9 +24,7 @@ def _same_work(first: dict[str, Any], second: dict[str, Any]) -> bool:
     return bool(title) and title == _title_key(second)
 
 
-def merge_records(
-    earlier: list[dict[str, Any]], new: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
+def merge_records(earlier: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Add new records, dropping duplicates by DOI or title; a copy with an abstract wins."""
     merged = list(earlier)
     for record in new:

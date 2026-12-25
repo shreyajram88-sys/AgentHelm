@@ -55,6 +55,7 @@ def test_live_research_never_turns_llm_text_into_retrieved_evidence(registry):
         llm_provider="openai",
         openai_api_key="test-placeholder-key",
     )
+
     class TestResearchProvider:
         name = "test-crossref"
 
