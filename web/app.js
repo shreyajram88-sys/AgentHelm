@@ -204,7 +204,11 @@ async function load() {
     }));
     $("draft").value = presets[0].draft;
     markPreset();
-    await start();
+    if (!(await start())) {
+      $("verdict").textContent = "The example did not run.";
+      $("summary").textContent = $("problem").textContent; // Beside the heading, not below the form.
+      $("problem").textContent = "";
+    }
   } catch (error) {
     $("verdict").textContent = "The demo could not load.";
     $("summary").textContent = error.message;

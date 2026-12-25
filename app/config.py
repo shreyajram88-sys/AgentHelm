@@ -103,6 +103,11 @@ class Settings(BaseSettings):
     max_run_seconds: float = Field(default=900, ge=0)
     # Live runs the server may start or resume per hour; 0 turns the limit off.
     max_live_runs_per_hour: int = Field(default=6, ge=0)
+    # Runs of the public page per minute, for one visitor and for all; 0 turns a limit off.
+    demo_runs_per_minute: int = Field(default=20, ge=0)
+    demo_runs_per_minute_total: int = Field(default=120, ge=0)
+    # Serve only the public page, without the task API; used by the Docker image.
+    page_only: bool = False
     # Callers send this as X-API-Key. Live mode will not serve requests without one.
     access_key: SecretStr | None = None
     # Hold every finished answer until a person approves, edits or rejects it.

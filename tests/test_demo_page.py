@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from api.demo import CORRECT, PRESETS, DemoRequest, run_demo
 from app.config import get_settings
+from app.limits import limit_visitors
 from app.main import app
 from evals.scripted import DOI
 from tests.test_access import KEY, live
@@ -14,6 +15,13 @@ from tests.test_replay import offline  # noqa: F401
 
 FAKE = "10.9999/invented"
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def unlimited():
+    app.dependency_overrides[limit_visitors] = lambda: None
+    yield
+    app.dependency_overrides.clear()
 
 
 def run(draft=CORRECT, **options):

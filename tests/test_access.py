@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from api.routes.tasks import get_runtime
 from app.config import Settings, get_settings
-from app.main import app
+from app.main import app, create_app
 from orchestration.graph import RunsLimited
 from tests.test_replay import offline, record, scripted  # noqa: F401
 
@@ -76,12 +76,10 @@ def test_mock_mode_is_open_unless_a_key_is_set(serve):
     assert locked.get("/tasks/running").status_code == 401
 
 
-def test_the_server_refuses_to_start_live_without_a_key(monkeypatch):
-    monkeypatch.setattr("app.main.settings", live())
-    with pytest.raises(RuntimeError, match="AGENTHELM_ACCESS_KEY"), TestClient(app):
+def test_the_server_refuses_to_start_live_without_a_key():
+    with pytest.raises(RuntimeError, match="AGENTHELM_ACCESS_KEY"), TestClient(create_app(live())):
         pass
-    monkeypatch.setattr("app.main.settings", live(access_key=KEY))
-    with TestClient(app):
+    with TestClient(create_app(live(access_key=KEY))):
         pass
 
 

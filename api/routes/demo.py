@@ -3,11 +3,12 @@
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from api.demo import MAX_CHARS, PRESETS, REQUEST, DemoRequest, paper, run_demo
+from app.limits import limit_visitors
 
 WEB = Path(__file__).parent.parent.parent / "web"
 HEADERS = {
@@ -29,7 +30,7 @@ def examples() -> dict[str, Any]:
     return {"question": REQUEST, "paper": paper(), "presets": PRESETS, "max_chars": MAX_CHARS}
 
 
-@router.post("/demo/run")
+@router.post("/demo/run", dependencies=[Depends(limit_visitors)])
 def run(request: DemoRequest) -> dict[str, Any]:
     """Run the real workflow on a scripted model, using the visitor's text as the first draft."""
     try:

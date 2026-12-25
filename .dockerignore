@@ -1,0 +1,14 @@
+# Only what the server needs is sent to Docker, so .env, runs and tests can never get in.
+*
+!requirements.lock
+!agents
+!api
+!app
+!evals
+!llm
+!orchestration
+!research
+!tools
+!web
+**/__pycache__
+**/.env*

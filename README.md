@@ -52,6 +52,22 @@ Open <http://127.0.0.1:8000>. You play the careless writer: type a mistake into 
 
 The page needs no key. The workflow, checks, resume and approval are the real ones; the paper and AI replies are scripted, so it does not show how well a real model writes. One example gets through on purpose, because the checks do not catch everything. Nothing typed there is kept after the reply, and it cannot reach the live model.
 
+### In Docker
+
+```powershell
+docker compose up --build
+```
+
+Then open <http://127.0.0.1:8090>. The image serves only the page: the task API and its docs are switched off, it runs without administrator rights on a read-only disk, and `.env` is never copied in. `python -m examples.check_page http://127.0.0.1:8090` checks a running copy.
+
+Package versions are fixed in `requirements.lock`. To use the task API or live mode, run the server from the project folder instead.
+
+### Visitor limits
+
+Each visitor can run the page 20 times a minute, and all visitors together 120 times (`AGENTHELM_DEMO_RUNS_PER_MINUTE` and `AGENTHELM_DEMO_RUNS_PER_MINUTE_TOTAL`, 0 for no limit). Beyond that, the server answers 429 and says how long to wait. Requests over 256 KB are refused. Counts are kept in memory by one server process and start again when it restarts.
+
+Visitors are told apart by network address, so people sharing one connection share a limit. Behind a hosting company's proxy, set `FORWARDED_ALLOW_IPS` to the proxy's addresses; otherwise everyone counts as one visitor. Avoid `*` unless the proxy replaces the `X-Forwarded-For` header, because visitors could then invent addresses. The total limit applies either way.
+
 ## Run the demo
 
 ```powershell
@@ -186,7 +202,7 @@ At most 6 live runs can be started or resumed per hour (`AGENTHELM_MAX_LIVE_RUNS
 
 ## Tests and lint
 
-GitHub Actions runs these checks, the demos and the fault tests on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. They run offline and need no API key.
+GitHub Actions runs these checks, the demos and the fault tests on Linux with Python 3.11, 3.12 and 3.13 for every pull request and every push to `main`. It also builds the Docker image and checks the running page. They run offline and need no API key.
 
 ```powershell
 pytest
@@ -203,6 +219,6 @@ Task detail responses include assumptions and missing information, agent/reviewe
 
 ## Roadmap
 
-Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory and persistent checkpoints. Later phases may add dashboards, Docker, and cloud deployment. Those are not part of this implementation.
+Phase 3 can add Redis short-term memory, PostgreSQL/pgvector long-term memory and persistent checkpoints. Later phases may add cloud deployment. Those are not part of this implementation.
 
 
