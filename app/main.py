@@ -17,6 +17,7 @@ from app.accounts import Accounts
 from app.config import Settings, get_settings
 from app.limits import BodyLimit, VisitorLimit
 from app.logging_config import configure_logging
+from app.mailer import Mailer
 from app.security import MISSING_KEY, require_access_key
 from app.workspace import RunDesk
 from orchestration.tracing import configure_tracing
@@ -53,7 +54,14 @@ def create_app(settings: Settings) -> FastAPI:
         app.include_router(tasks_router, dependencies=[Depends(require_access_key)])
         app.state.accounts = Accounts(settings.workspace_dir, settings.database_address())
         # Attempts per minute: for one address or email, or one account, and for everyone.
-        app.state.attempts = {"sign_in": VisitorLimit(10, 120), "confirm": VisitorLimit(5, 60)}
+        app.state.attempts = {
+            "sign_in": VisitorLimit(10, 120),
+            "confirm": VisitorLimit(5, 60),
+            "forgot": VisitorLimit(3, 60, window=3600),  # Per hour. Each request counts twice.
+        }
+        app.state.mailer = (
+            Mailer(settings.brevo_key(), settings.email_from) if settings.can_email() else None
+        )
         app.include_router(accounts_router)
         app.include_router(workspace_router)
         app.include_router(page_router)

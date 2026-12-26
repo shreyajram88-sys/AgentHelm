@@ -12,6 +12,7 @@ function setJoining(next) {
   $("switch").textContent = joining ? "Sign in" : "Create an account";
   $("password").autocomplete = joining ? "new-password" : "current-password";
   $("hint").hidden = !joining;
+  $("forgot").hidden = joining;
   $("problem").textContent = "";
 }
 

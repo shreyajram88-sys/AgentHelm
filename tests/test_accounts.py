@@ -256,7 +256,10 @@ def test_a_forgotten_password_can_be_reset_on_the_server(server, tmp_path):
 @pytest.mark.parametrize("is_open", [True, False])
 def test_the_login_page_knows_whether_it_may_offer_sign_up(server, is_open):
     client = TestClient(server(open_sign_up=is_open))
-    assert client.get("/api/welcome").json() == {"sign_up_open": is_open}
+    assert client.get("/api/welcome").json() == {
+        "sign_up_open": is_open,
+        "reset_by_email": False,
+    }
 
 
 def test_private_pages_are_checked_again_on_every_visit(server):

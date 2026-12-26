@@ -1,5 +1,6 @@
 """Central application settings loaded from environment variables."""
 
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -124,6 +125,11 @@ class Settings(BaseSettings):
     workspace_dir: str = "workspace"
     # A Postgres address, for hosts that lose their files; accounts and runs are kept in it.
     database_url: SecretStr | None = None
+    # Emailed links for forgotten passwords need all three: a Brevo key, a sender address that
+    # Brevo has verified, and this server's own address, which visitors must not choose.
+    brevo_api_key: SecretStr | None = None
+    email_from: str = ""
+    public_url: str = ""
     # Mock runs on the app screen wait this long between steps, so they can be followed.
     mock_step_seconds: float = Field(default=0.6, ge=0, le=5)
     max_plan_tasks: int = Field(default=6, ge=1, le=20)
@@ -131,6 +137,12 @@ class Settings(BaseSettings):
 
     def database_address(self) -> str:
         return self.database_url.get_secret_value().strip() if self.database_url else ""
+
+    def brevo_key(self) -> str:
+        return self.brevo_api_key.get_secret_value().strip() if self.brevo_api_key else ""
+
+    def can_email(self) -> bool:
+        return bool(self.brevo_key() and self.email_from and self.public_url)
 
     @classmethod
     def settings_customise_sources(
@@ -155,6 +167,21 @@ class Settings(BaseSettings):
             ),
             file_secret_settings,
         )
+
+    @field_validator("email_from", "public_url")
+    @classmethod
+    def without_spaces(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("public_url")
+    @classmethod
+    def public_url_is_whole(cls, value: str) -> str:
+        value = value.rstrip("/")
+        if value and not re.fullmatch(
+            r"https://[^/\s]+|http://(localhost|127\.0\.0\.1)(:\d+)?", value
+        ):
+            raise ValueError("AGENTHELM_PUBLIC_URL must look like https://example.com")
+        return value
 
     @field_validator("access_key")
     @classmethod

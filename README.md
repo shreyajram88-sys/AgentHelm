@@ -113,7 +113,9 @@ With the same server running, open <http://127.0.0.1:8000> and create an account
 
 In mock mode the agents work on a built-in sample with a wrong number in the first draft, so the answer is not about your question. Accounts and runs are kept in `workspace/`.
 
-**Accounts.** Everyone sees only their own runs. Passwords are stored as scrypt hashes and sign-in cookies as SHA-256 hashes, sessions end after 30 days, and repeated guesses are refused. Emails are not verified, and no email is sent. To replace a forgotten password, run `python -m app.accounts reset EMAIL` on the server. Set `AGENTHELM_OPEN_SIGN_UP=false` to stop new accounts.
+**Accounts.** Everyone sees only their own runs. Passwords are stored as scrypt hashes and sign-in cookies as SHA-256 hashes, sessions end after 30 days, and repeated guesses are refused. Emails are not verified at sign-up. Set `AGENTHELM_OPEN_SIGN_UP=false` to stop new accounts.
+
+**Forgotten passwords.** **Forgot password?** on the sign-in page emails a link that works once, for 30 minutes. A new password signs out every device and keeps the runs. The reply never says whether an email has an account, only a hash of the link's token is stored, and each address or visitor can ask 3 times an hour. Without email set up, run `python -m app.accounts reset EMAIL` on the server instead.
 
 **Visitors and the owner.** Live mode spends the owner's model allowance, so only the owner can use it. A visitor gets 2 mock runs (`AGENTHELM_FREE_RUNS`) and is then shown how to get their own copy. You become the owner by signing in on the computer that runs the server. From another device, enter `AGENTHELM_ACCESS_KEY` once under Settings.
 
@@ -142,6 +144,7 @@ A Mock-only copy is online at [agenthelm.onrender.com](https://agenthelm.onrende
 
 1. Create a free Postgres database, for example at [Neon](https://neon.com), and copy its address (`postgresql://...`). Treat the address like a password.
 2. In Render, choose **New > Blueprint**, pick this repository, and paste the address for `AGENTHELM_DATABASE_URL`.
+3. In your own copy, set `AGENTHELM_PUBLIC_URL` to your site's address. For **Forgot password?**, also create a free [Brevo](https://www.brevo.com) account, verify a sender address, and set `AGENTHELM_BREVO_API_KEY` and `AGENTHELM_EMAIL_FROM`. Without your own domain, Brevo replaces a Gmail sender with its own address and the email may land in spam.
 
 Render's free plan sleeps after 15 minutes without visitors, takes about a minute to wake, and loses its files each time. Accounts and runs are kept in the database, so they stay. For another host, install `.[postgres]` and set the same variables.
 

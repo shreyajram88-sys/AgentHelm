@@ -102,7 +102,7 @@ def test_deleting_an_account_empties_the_database_too(host, url):
     follow(client, start(client)["number"])
     assert client.post("/api/account/delete", json={"password": PASSWORD}).status_code == 200
     with psycopg.connect(url) as database:
-        for table in ("accounts", "sessions", "runs", "saved_files"):
+        for table in ("accounts", "sessions", "resets", "runs", "saved_files"):
             assert database.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
@@ -114,6 +114,17 @@ def test_an_email_has_one_account_in_postgres_too(url, tmp_path):
         accounts.create("ADA@example.com", PASSWORD)
     accounts.claim(first)
     assert accounts.check("ada@example.com", PASSWORD).owner is True
+    accounts.close()
+
+
+@needs_database
+def test_a_reset_link_works_once_in_postgres_too(url, tmp_path):
+    accounts = Accounts(tmp_path, url)
+    accounts.create("ada@example.com", PASSWORD)
+    _, token = accounts.start_reset("ADA@example.com")
+    assert accounts.finish_reset(token, "a different password") is True
+    assert accounts.finish_reset(token, "yet another password") is False
+    assert accounts.check("ada@example.com", "a different password")
     accounts.close()
 
 

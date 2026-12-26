@@ -1,6 +1,7 @@
 """Accounts and sign-in sessions, kept in the workspace folder.
 
-A forgotten password can be replaced on the server: python -m app.accounts reset EMAIL
+A forgotten password can be replaced through an emailed link, or on the server:
+python -m app.accounts reset EMAIL
 """
 
 import hashlib
@@ -19,11 +20,14 @@ from app.database import Database, Duplicate, Postgres, SqliteFile
 
 COOKIE = "agenthelm_session"
 SESSION_SECONDS = 30 * 86400
+RESET_SECONDS = 30 * 60  # How long an emailed link works.
 MAX_ACCOUNTS = 500  # Keeps a public server's disk from being filled by sign-ups.
 _COLUMNS = """
     email TEXT NOT NULL UNIQUE, password TEXT NOT NULL,
     owner INTEGER NOT NULL DEFAULT 0, created DOUBLE PRECISION NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, account INTEGER NOT NULL, expires DOUBLE PRECISION NOT NULL);
+CREATE TABLE IF NOT EXISTS resets (
     token TEXT PRIMARY KEY, account INTEGER NOT NULL, expires DOUBLE PRECISION NOT NULL);
 """
 _SQLITE = f"CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, {_COLUMNS}"
@@ -148,7 +152,7 @@ class Accounts:
         self._database.write("DELETE FROM sessions WHERE token = ?", _token_key(token))
 
     def reset_password(self, email: str, password: str) -> bool:
-        """Set a new password and end every session of the account."""
+        """Set a new password and end every session and reset link of the account."""
         email = _clean_email(email)
         _check_password(password, email)
         row = self._one("SELECT id FROM accounts WHERE email = ?", email)
@@ -157,7 +161,39 @@ class Accounts:
         stored = _hash(password, secrets.token_bytes(16))
         self._database.write("UPDATE accounts SET password = ? WHERE id = ?", stored, row["id"])
         self._database.write("DELETE FROM sessions WHERE account = ?", row["id"])
+        self._database.write("DELETE FROM resets WHERE account = ?", row["id"])
         return True
+
+    def start_reset(self, email: str) -> tuple[str, str] | None:
+        """Return the account's own email and a token that can set its password once."""
+        row = self._one("SELECT id, email FROM accounts WHERE email = ?", _clean_email(email))
+        if row is None:
+            return None
+        token = secrets.token_urlsafe(32)
+        self._database.write("DELETE FROM resets WHERE expires < ?", time())
+        self._database.write(
+            "INSERT INTO resets VALUES (?, ?, ?)",
+            _token_key(token),
+            row["id"],
+            time() + RESET_SECONDS,
+        )
+        return row["email"], token
+
+    def finish_reset(self, token: str, password: str) -> bool:
+        """Set the password if the token still works. A refused password does not use it up."""
+        key = _token_key(token)
+        row = self._one(
+            "SELECT accounts.email FROM resets JOIN accounts ON accounts.id = resets.account "
+            "WHERE token = ? AND expires > ?",
+            key,
+            time(),
+        )
+        if row is None:
+            return False
+        _check_password(password, row["email"])
+        # Only one of two requests made at the same moment gets the row back.
+        used = self._database.write("DELETE FROM resets WHERE token = ? RETURNING account", key)
+        return bool(used) and self.reset_password(row["email"], password)
 
     def claim(self, account: Account) -> None:
         """Make this account the owner if the server has none yet."""
@@ -172,6 +208,7 @@ class Accounts:
 
     def delete(self, account: Account) -> None:
         self._database.write("DELETE FROM sessions WHERE account = ?", account.id)
+        self._database.write("DELETE FROM resets WHERE account = ?", account.id)
         self._database.write("DELETE FROM accounts WHERE id = ?", account.id)
 
 

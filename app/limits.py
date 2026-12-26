@@ -16,11 +16,12 @@ MAX_BODY_BYTES = 256_000  # The longest task allowed, 20,000 characters, fits in
 
 
 class VisitorLimit:
-    """Counts accepted runs in the last minute, in memory; 0 turns either limit off."""
+    """Counts accepted runs in the last minute, or window, in memory; 0 turns a limit off."""
 
-    def __init__(self, per_visitor: int, total: int) -> None:
+    def __init__(self, per_visitor: int, total: int, window: float = WINDOW_SECONDS) -> None:
         self.per_visitor = per_visitor
         self.total = total
+        self.window = window
         self.accepted: deque[tuple[float, str]] = deque()
         self._lock = Lock()
 
@@ -30,13 +31,13 @@ class VisitorLimit:
             return 0
         visitor, now = _visitor(address), monotonic()
         with self._lock:
-            while self.accepted and now - self.accepted[0][0] >= WINDOW_SECONDS:
+            while self.accepted and now - self.accepted[0][0] >= self.window:
                 self.accepted.popleft()
             everyone = [when for when, _ in self.accepted]
             theirs = [when for when, who in self.accepted if who == visitor]
             for limit, times in ((self.per_visitor, theirs), (self.total, everyone)):
                 if limit and len(times) >= limit:
-                    return max(1, math.ceil(times[-limit] + WINDOW_SECONDS - now))
+                    return max(1, math.ceil(times[-limit] + self.window - now))
             self.accepted.append((now, visitor))
             return 0
 

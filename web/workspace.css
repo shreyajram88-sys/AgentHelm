@@ -203,6 +203,7 @@ pre:empty { display: none; }
 
 .login { display: grid; place-items: center; padding: 1.5rem; }
 .login-card { display: grid; justify-items: center; gap: 0.7rem; width: min(26rem, 100%); padding: 2.2rem 2rem 1.6rem; border: 1px solid var(--line); border-radius: 14px; background: rgb(51 35 59 / 0.82); text-align: center; }
+.login-card h1:focus { outline: none; } /* Focused only so that screen readers read it. */
 .login-card form { width: 100%; margin-top: 0.8rem; text-align: left; }
 .login-card label { display: block; margin-top: 0.8rem; color: var(--soft); }
 .login-card .note { margin: 0.3rem 0 0; }

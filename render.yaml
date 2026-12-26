@@ -30,3 +30,11 @@ services:
       # Asked for when the service is created.
       - key: AGENTHELM_DATABASE_URL
         sync: false
+      # For emailed links that set a new password; without them, no email is sent.
+      - key: AGENTHELM_BREVO_API_KEY
+        sync: false
+      - key: AGENTHELM_EMAIL_FROM
+        sync: false
+      # Change this in your own copy, because the links in the emails start with it.
+      - key: AGENTHELM_PUBLIC_URL
+        value: https://agenthelm.onrender.com

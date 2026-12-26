@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forgot password - AgentHelm</title>
+<meta name="theme-color" content="#261a2c">
+<link rel="icon" href="/static/logo-64.png">
+<link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/forgot.js" defer></script>
+</head>
+<body class="login">
+<main class="login-card">
+  <img src="/static/logo-192.png" alt="" width="88" height="88">
+  <h1 id="title" tabindex="-1">Forgot your password?</h1>
+  <p class="note" id="lead" role="status">Enter your email and we will send you a link to set a new one.</p>
+  <form id="ask" novalidate>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <p class="problem" role="alert"></p>
+    <button type="submit" class="button primary">Send the link</button>
+  </form>
+  <form id="renew" novalidate hidden>
+    <label for="password">New password</label>
+    <div class="secret">
+      <input id="password" type="password" autocomplete="new-password" aria-describedby="hint" required>
+      <button type="button" id="show" aria-pressed="false" aria-controls="password">Show</button>
+    </div>
+    <p id="hint" class="note">8 characters or more. Every device will be signed out.</p>
+    <p class="problem" role="alert"></p>
+    <button type="submit" class="button primary">Set new password</button>
+  </form>
+  <p id="again" hidden><a href="/forgot">Ask for a new link</a></p>
+  <p><a href="/login">Go to sign in</a></p>
+</main>
+</body>
+</html>
