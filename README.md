@@ -1,4 +1,4 @@
-﻿# AgentHelm — Phase 2
+﻿# AgentHelm —  Multi-Agent Orchestration
 
 [![CI](https://github.com/shreyajram88-sys/AgentHelm/actions/workflows/ci.yml/badge.svg)](https://github.com/shreyajram88-sys/AgentHelm/actions/workflows/ci.yml)
 
